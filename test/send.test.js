@@ -43,14 +43,16 @@ const remitly = {
       selectionEstimate: {
         payOutMethod: "BANK_DEPOSIT",
         payInMethod: "BANK_ACCOUNT",
-        exchangeRate: { baseRate: 1.2, promotionalExchangeRate: null },
-        feeBreakdown: { finalFeeAmount: { amount: 1, currency: "GBP" } },
+        exchangeRate: { baseRate: "1.2", promotionalExchangeRate: null },
+        feeBreakdown: {
+          finalFeeAmount: { amount: "1.00", currency: "GBP" },
+        },
         sendAmountBreakdown: {
-          totalSendAmount: { amount: 100, currency: "GBP" },
-          totalChargeAmount: { amount: 101, currency: "GBP" },
+          totalSendAmount: { amount: "100.00", currency: "GBP" },
+          totalChargeAmount: { amount: "101.00", currency: "GBP" },
         },
         receiveAmountBreakdown: {
-          totalReceiveAmount: { amount: 118.8, currency: "EUR" },
+          totalReceiveAmount: { amount: "118.80", currency: "EUR" },
         },
       },
     },
@@ -148,8 +150,20 @@ test("Send uses separate storage, country routing, amount units and provider err
     if (u.hostname === "api.remitly.com") {
       assert.equal(u.pathname, "/graphql-public");
       assert.equal(options.method, "POST");
+      assert.equal(options.headers.Referer, "https://www.remitly.com/");
+      assert.equal(options.headers.Accept, "*/*");
+      assert.equal(options.headers["Accept-Language"], "en");
+      assert.equal(options.headers["remittance-distro-id"], "app_id_core");
+      assert.equal(
+        options.headers["remitly-deviceenvironmentid"],
+        "3RoCMKap1L0SGQGOsvJdLY0xjWytgrhpCivrKHCpNBezCSIqHimK8HrlFS827vdSWP5CTsnsNzZ8IhxWURjEWn6JbZGQZY46gRbp0s15seuD",
+      );
       const body = JSON.parse(options.body);
-      assert.equal(body.operationName, "MarketingCalculatorEstimate");
+      assert.equal("operationName" in body, false);
+      assert.match(
+        body.query,
+        /cappedPromotionalExchangeRateAmount[\s\S]*payOutEstimates/,
+      );
       assert.deepEqual(body.variables.input, {
         corridor: { source: "GBR", target: "ESP" },
         cross: {
@@ -159,6 +173,9 @@ test("Send uses separate storage, country routing, amount units and provider err
         amount: "100",
         anchor: "SEND",
         purpose: "MARKETING_CALCULATOR",
+        explicitCustomerSegment: "STANDARD",
+        strictPromo: true,
+        payOutMethod: "BANK_DEPOSIT",
       });
       return Response.json(remitly);
     }
