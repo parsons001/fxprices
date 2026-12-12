@@ -157,15 +157,49 @@ function RunStatus({ status }) {
   );
 }
 
+function RunDetails({ run, open = false }) {
+  return (
+    <details open={open} className="px-5 py-4 sm:px-6">
+      <summary className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <span className="font-medium">
+          <LocalizedDate
+            value={run.startedAt?.toISOString?.() ?? null}
+            options={{ dateStyle: "medium", timeStyle: "short" }}
+          />
+        </span>
+        <span className="flex flex-wrap items-center gap-3 text-muted-foreground">
+          <span>{formatDuration(run.durationMs)}</span>
+          <RunStatus status={run.status} />
+        </span>
+      </summary>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {numberFormat.format(run.totals?.jobs ?? 0)} jobs ·{" "}
+        {numberFormat.format(
+          Object.values(run.totals?.quotes ?? {}).reduce(
+            (total, count) => total + count,
+            0,
+          ),
+        )}{" "}
+        quotes · {numberFormat.format(run.totals?.failures ?? 0)} failures
+      </p>
+      <div className="mt-3 text-sm text-muted-foreground">
+        {run.settings && (
+          <p>
+            Configuration: {run.settings.pairCount} currency pairs across{" "}
+            {run.settings.amountCount} amounts.
+          </p>
+        )}
+        {run.error && <p className="mt-2 text-red-800">{run.error}</p>}
+        <ProviderMetrics runs={[run]} title="Provider summary" showErrors />
+      </div>
+    </details>
+  );
+}
+
 export default function CronRunsAnalytics({ runs }) {
-  const durations = runs.map((run) => run.durationMs).filter(Number.isFinite);
   const overview = summarizeCronRuns(runs);
   const chartData = providerRunSeries(runs);
-  const failureTotal = runs.reduce(
-    (total, run) => total + (run.totals?.failures ?? 0),
-    0,
-  );
-  const maximumDuration = Math.max(1, ...durations);
+  const lastRun = runs[0];
 
   return (
     <div className="mb-8 grid gap-8">
@@ -223,11 +257,13 @@ export default function CronRunsAnalytics({ runs }) {
               {
                 label: "Last update",
                 value: overview.lastRunAt ? (
-                  <LocalizedDate
-                    value={overview.lastRunAt}
-                    options={{ dateStyle: "medium", timeStyle: "short" }}
-                    className="text-base"
-                  />
+                  <span className="inline-flex flex-wrap items-center gap-2 text-base">
+                    <LocalizedDate
+                      value={overview.lastRunAt}
+                      options={{ dateStyle: "medium", timeStyle: "short" }}
+                    />
+                    {lastRun && <RunStatus status={lastRun.status} />}
+                  </span>
                 ) : (
                   "—"
                 ),
@@ -239,11 +275,6 @@ export default function CronRunsAnalytics({ runs }) {
             ]}
           />
         </div>
-        <p className="text-xs text-muted-foreground">
-          {numberFormat.format(failureTotal)} quote update failures across the
-          recorded runs. Run duration includes provider requests and database
-          writes.
-        </p>
       </section>
 
       <section
@@ -261,12 +292,13 @@ export default function CronRunsAnalytics({ runs }) {
         <ProviderRunDurationChart data={chartData} />
         <Card className="p-5 sm:p-6">
           <ProviderMetrics
-            runs={runs}
-            title="Provider request summary across recorded runs"
+            runs={runs.slice(0, 1)}
+            title="Provider request summary — latest run"
           />
           <p className="mt-2 text-xs text-muted-foreground">
-            Total request time sums each provider’s elapsed time across runs,
-            from its first job starting to its last job finishing.
+            Total request time is the elapsed time from each provider’s first
+            API request starting to its last API request finishing in the latest
+            cron run.
           </p>
         </Card>
       </section>
@@ -280,109 +312,30 @@ export default function CronRunsAnalytics({ runs }) {
             id="recent-provider-updates-title"
             className="text-lg font-semibold"
           >
-            Recent runs
+            Previous runs
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Expand a run for provider timings, outcomes, and errors.
           </p>
         </div>
-        <Card as="section" className="overflow-hidden">
-          <div className="p-5 sm:p-6">
-            {runs.length ? (
-              <ul className="space-y-3">
-                {runs.slice(0, 10).map((run) => {
-                  const quoteCount = Object.values(
-                    run.totals?.quotes ?? {},
-                  ).reduce((total, count) => total + count, 0);
-                  const width = Math.max(
-                    2,
-                    (Math.min(run.durationMs ?? 0, maximumDuration) /
-                      maximumDuration) *
-                      100,
-                  );
-                  return (
-                    <li
-                      key={run._id.toString()}
-                      className="grid gap-2 sm:grid-cols-[minmax(10rem,1fr)_minmax(8rem,2fr)_auto_auto] sm:items-center"
-                    >
-                      <span className="text-sm">
-                        <LocalizedDate
-                          value={run.startedAt?.toISOString?.() ?? null}
-                          options={{ dateStyle: "medium", timeStyle: "short" }}
-                        />
-                      </span>
-                      <div
-                        className="h-2 overflow-hidden rounded-full bg-muted"
-                        role="img"
-                        aria-label={`Run duration ${formatDuration(run.durationMs)}`}
-                      >
-                        <div
-                          className="h-full rounded-full bg-primary"
-                          style={{ width: `${width}%` }}
-                        />
-                      </div>
-                      <span className="text-sm tabular-nums">
-                        {formatDuration(run.durationMs)}
-                      </span>
-                      <RunStatus status={run.status} />
-                      <span className="text-xs text-muted-foreground sm:col-span-4">
-                        {run.countries?.join(", ") ?? "—"} ·{" "}
-                        {numberFormat.format(run.totals?.jobs ?? 0)} jobs ·{" "}
-                        {numberFormat.format(quoteCount)} quotes ·{" "}
-                        {numberFormat.format(run.totals?.failures ?? 0)}{" "}
-                        failures
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="mt-3 text-sm text-muted-foreground">
-                No provider update runs have been recorded yet. Analytics will
-                appear after the next authorized quote refresh.
-              </p>
-            )}
-          </div>
-
-          {runs.length > 0 && (
-            <div className="divide-y border-t">
+        {runs.length ? (
+          <Card className="overflow-hidden">
+            <ul className="divide-y">
               {runs.map((run) => (
-                <details key={run._id.toString()} className="px-5 py-4 sm:px-6">
-                  <summary className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                    <span className="font-medium">
-                      <LocalizedDate
-                        value={run.startedAt?.toISOString?.() ?? null}
-                        options={{ dateStyle: "medium", timeStyle: "short" }}
-                      />
-                      {" — "}
-                      {run.countries?.join(", ") ?? "—"}
-                    </span>
-                    <span className="flex flex-wrap items-center gap-3 text-muted-foreground">
-                      <span>{formatDuration(run.durationMs)}</span>
-                      <RunStatus status={run.status} />
-                    </span>
-                  </summary>
-                  <div className="mt-3 text-sm text-muted-foreground">
-                    {run.settings && (
-                      <p>
-                        Configuration: {run.settings.pairCount} currency pairs
-                        across {run.settings.amountCount} amounts.
-                      </p>
-                    )}
-                    {run.error && (
-                      <p className="mt-2 text-red-800">{run.error}</p>
-                    )}
-                    <ProviderMetrics
-                      runs={[run]}
-                      title="Provider summary"
-                      showErrors
-                    />
-                  </div>
-                </details>
+                <li key={run._id.toString()}>
+                  <RunDetails run={run} />
+                </li>
               ))}
-            </div>
-          )}
-        </Card>
+            </ul>
+          </Card>
+        ) : (
+          <Card className="p-5 sm:p-6">
+            <p className="text-sm text-muted-foreground">
+              No provider update runs have been recorded yet. Analytics will
+              appear after the next authorized quote refresh.
+            </p>
+          </Card>
+        )}
       </section>
     </div>
   );

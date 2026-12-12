@@ -24,17 +24,21 @@ test("Saved quote API returns service unavailable when settings fail", async () 
 });
 
 test("Public route only reads saved snapshots and filters them", async (t) => {
+  let latestOptions;
   t.mock.method(globalThis, "fetch", () => {
     throw new Error("Must not fetch new quotes");
   });
   t.mock.method(conversionStore, "save", () => {
     throw new Error("Must not write");
   });
-  t.mock.method(conversionStore, "latest", async () => [
-    { currency: "EUR", amount: 100 },
-    { currency: "USD", amount: 100 },
-    { currency: "EUR", amount: 500 },
-  ]);
+  t.mock.method(conversionStore, "latest", async (options) => {
+    latestOptions = options;
+    return [
+      { currency: "EUR", amount: 100 },
+      { currency: "USD", amount: 100 },
+      { currency: "EUR", amount: 500 },
+    ];
+  });
   const response = await GET(
     new Request("http://localhost/api/convert?currency=EUR&gbpAmount=100"),
   );
@@ -42,6 +46,7 @@ test("Public route only reads saved snapshots and filters them", async (t) => {
   assert.deepEqual((await response.json()).snapshots, [
     { currency: "EUR", amount: 100 },
   ]);
+  assert.deepEqual(latestOptions.markets, [{ currency: "EUR", amount: 100 }]);
   assert.equal(response.headers.get("cache-control"), "no-store");
   t.mock.method(conversionStore, "latest", async () => {
     throw new Error("Private details");

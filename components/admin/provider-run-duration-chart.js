@@ -43,7 +43,7 @@ export default function ProviderRunDurationChart({ data }) {
       </p>
       <ChartContainer
         config={chartConfig}
-        className="mt-4 aspect-[4/3] sm:aspect-[2/1]"
+        className="mt-4 aspect-[8/3] sm:aspect-[4/1]"
       >
         <LineChart data={data} margin={{ left: 8, right: 12, top: 10 }}>
           <CartesianGrid vertical={false} />

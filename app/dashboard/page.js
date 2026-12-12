@@ -25,30 +25,28 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const metadata = { title: "Market overview" };
 
-const getLatestMarketSnapshots = unstable_cache(
-  async (senderCountry, sourceCurrency) =>
-    Promise.all([
-      conversionStore.latest({ senderCountry, sourceCurrency }),
-      sendStore.latest({ senderCountry, sourceCurrency }),
-    ]),
-  ["dashboard-market-overview-latest-v1"],
-  { revalidate: 600 },
-);
-
-const getPreviousHourSnapshots = unstable_cache(
-  async (senderCountry, sourceCurrency) => {
+// Cache quotes and comparisons together. Authentication remains outside the
+// shared cache.
+const getOverviewData = unstable_cache(
+  async (senderCountry, sourceCurrency, markets) => {
     const target = new Date(Date.now() - 60 * 60 * 1000);
     return Promise.all([
-      conversionStore.nearestSnapshot({
-        target,
-        senderCountry,
-        sourceCurrency,
-      }),
-      sendStore.nearestSnapshot({ target, senderCountry, sourceCurrency }),
+      Promise.all([
+        conversionStore.latest({ senderCountry, sourceCurrency, markets }),
+        sendStore.latest({ senderCountry, sourceCurrency, markets }),
+      ]),
+      Promise.all([
+        conversionStore.nearestSnapshot({
+          target,
+          senderCountry,
+          sourceCurrency,
+        }),
+        sendStore.nearestSnapshot({ target, senderCountry, sourceCurrency }),
+      ]),
     ]);
   },
-  ["dashboard-market-overview-previous-hour-v1"],
-  { revalidate: 600 },
+  ["dashboard-overview-30-minutes-v1"],
+  { revalidate: 1800 },
 );
 
 export default async function DashboardPage({ searchParams = {} }) {
@@ -68,18 +66,20 @@ export default async function DashboardPage({ searchParams = {} }) {
     params,
     settings,
   );
+  const markets = settings.currencyPairs[senderCountry]
+    .filter((pair) => pair.sourceCurrency === sourceCurrency)
+    .flatMap(({ currency }) =>
+      settings.amounts.map((amount) => ({ currency, amount })),
+    );
   const [
     [conversionSnapshots, sendSnapshots],
     [previousConversionSnapshots, previousSendSnapshots],
-    [conversionAllTimeDataPoints, sendAllTimeDataPoints],
-  ] = await Promise.all([
-    getLatestMarketSnapshots(senderCountry, sourceCurrency),
-    getPreviousHourSnapshots(senderCountry, sourceCurrency),
-    Promise.all([
-      conversionStore.allTimeDataPoints(),
-      sendStore.allTimeDataPoints(),
-    ]),
-  ]);
+  ] = await getOverviewData(senderCountry, sourceCurrency, markets);
+  const [conversionAllTimeDataPoints, sendAllTimeDataPoints] =
+    await Promise.all([
+      conversionStore.cachedAllTimeDataPoints(),
+      sendStore.cachedAllTimeDataPoints(),
+    ]);
   const snapshots = conversionSnapshots.filter(
     (snapshot) => snapshot.amount === Number(selectedAmount),
   );
@@ -135,10 +135,20 @@ export default async function DashboardPage({ searchParams = {} }) {
           />
           <SummaryCard
             label="All-time data points"
-            value={(
-              conversionAllTimeDataPoints + sendAllTimeDataPoints
-            ).toLocaleString("en-GB")}
-            detail="Provider quotes saved across all history"
+            value={
+              conversionAllTimeDataPoints === null ||
+              sendAllTimeDataPoints === null
+                ? "Pending"
+                : (
+                    conversionAllTimeDataPoints + sendAllTimeDataPoints
+                  ).toLocaleString("en-GB")
+            }
+            detail={
+              conversionAllTimeDataPoints === null ||
+              sendAllTimeDataPoints === null
+                ? "Count has not been initialized yet"
+                : "Provider quotes saved across all history"
+            }
             Icon={Activity}
           />
           <SummaryCard
