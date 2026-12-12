@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_SELECTED_PROVIDERS,
   isQuoteProviderSelected,
+  quoteFilterOptions,
   resolveQuoteFilters,
   resolveQuoteDate,
   resolveSelectedProviders,
@@ -121,6 +122,24 @@ test("provider filter resolution supports plan and provider selections", () => {
   );
   assert.deepEqual(
     resolveSelectedProviders({ providers: "invalid" }),
+    DEFAULT_SELECTED_PROVIDERS,
+  );
+});
+
+test("Remitly is selectable only for send quotes", () => {
+  assert.equal(
+    quoteFilterOptions("convert").some(({ value }) => value === "Remitly"),
+    false,
+  );
+  assert.equal(
+    quoteFilterOptions("send").some(({ value }) => value === "Remitly"),
+    true,
+  );
+  assert.deepEqual(resolveSelectedProviders({ providers: "Remitly" }, "send"), [
+    "Remitly",
+  ]);
+  assert.deepEqual(
+    resolveSelectedProviders({ providers: "Remitly" }, "convert"),
     DEFAULT_SELECTED_PROVIDERS,
   );
 });

@@ -37,6 +37,25 @@ const revolut = {
     },
   ],
 };
+const remitly = {
+  data: {
+    remittanceEstimate: {
+      selectionEstimate: {
+        payOutMethod: "BANK_DEPOSIT",
+        payInMethod: "BANK_ACCOUNT",
+        exchangeRate: { baseRate: 1.2, promotionalExchangeRate: null },
+        feeBreakdown: { finalFeeAmount: { amount: 1, currency: "GBP" } },
+        sendAmountBreakdown: {
+          totalSendAmount: { amount: 100, currency: "GBP" },
+          totalChargeAmount: { amount: 101, currency: "GBP" },
+        },
+        receiveAmountBreakdown: {
+          totalReceiveAmount: { amount: 118.8, currency: "EUR" },
+        },
+      },
+    },
+  },
+};
 test("Send selects balance-to-bank and bank route, deducting quoted fees once", () => {
   assert.equal(wiseSendQuotes(wise, "EUR")[0].receivedAmount, 118.8);
   const q = revolutSendQuotes(revolut, "EUR", 100)[0];
@@ -126,6 +145,23 @@ test("Send uses separate storage, country routing, amount units and provider err
       assert.equal(u.searchParams.get("sourceAmount"), "100");
       return Response.json(wise);
     }
+    if (u.hostname === "api.remitly.com") {
+      assert.equal(u.pathname, "/graphql-public");
+      assert.equal(options.method, "POST");
+      const body = JSON.parse(options.body);
+      assert.equal(body.operationName, "MarketingCalculatorEstimate");
+      assert.deepEqual(body.variables.input, {
+        corridor: { source: "GBR", target: "ESP" },
+        cross: {
+          sourceCurrency: { alpha3: "GBP" },
+          targetCurrency: { alpha3: "EUR" },
+        },
+        amount: "100",
+        anchor: "SEND",
+        purpose: "MARKETING_CALCULATOR",
+      });
+      return Response.json(remitly);
+    }
     assert.equal(u.searchParams.get("amount"), "10000");
     assert.equal(u.searchParams.get("recipientCountry"), "ES");
     assert.equal(options.headers["locale-code"], "en-GB");
@@ -136,7 +172,18 @@ test("Send uses separate storage, country routing, amount units and provider err
   const result = await (
     await fetchAndStoreSend(request(), getTestCurrencySettings)
   ).json();
-  assert.equal(result.quotes.length, 2);
+  assert.equal(result.quotes.length, 3);
+  assert.deepEqual(
+    result.quotes.find(({ provider }) => provider === "Remitly"),
+    {
+      provider: "Remitly",
+      option: "Bank deposit",
+      rate: 1.2,
+      feeGbp: 1,
+      sourceAmount: 100,
+      receivedAmount: 118.8,
+    },
+  );
   assert.equal(result.storage.saved, true);
   assert.equal(saved[0].recipientCountry, "ES");
   assert.deepEqual(
@@ -148,6 +195,7 @@ test("Send uses separate storage, country routing, amount units and provider err
     [
       { provider: "Wise", status: "success", timed: true },
       { provider: "Revolut", status: "success", timed: true },
+      { provider: "Remitly", status: "success", timed: true },
     ],
   );
   t.mock.method(globalThis, "fetch", async () =>
@@ -156,7 +204,7 @@ test("Send uses separate storage, country routing, amount units and provider err
   const failed = await (
     await fetchAndStoreSend(request(), getTestCurrencySettings)
   ).json();
-  assert.equal(failed.errors.length, 2);
+  assert.equal(failed.errors.length, 3);
   assert.ok(
     failed.providerResults.every((provider) => provider.status === "failed"),
   );

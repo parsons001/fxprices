@@ -12,12 +12,13 @@ const quotes = [
   { provider: "Wise" },
   { provider: "Revolut" },
   { provider: "Revolut" },
+  { provider: "Remitly" },
 ];
 test("update summary counts saved provider quotes without returning quote data", () => {
   assert.deepEqual(
     summarizeQuoteUpdate(context, { quotes, storage: { saved: true } }),
     {
-      quotes: { Wise: 1, Revolut: 2 },
+      quotes: { Wise: 1, Revolut: 2, Remitly: 1 },
       failures: [],
     },
   );
@@ -28,20 +29,20 @@ test("partial provider failures retain the affected market and reason", () => {
     storage: { saved: true },
     errors: [{ provider: "Wise", message: "Quote unavailable (HTTP 503)" }],
   });
-  assert.deepEqual(result.quotes, { Wise: 0, Revolut: 2 });
+  assert.deepEqual(result.quotes, { Wise: 0, Revolut: 2, Remitly: 1 });
   const failure = result.failures[0];
   assert.equal(failure.provider, "Wise");
   assert.equal(failure.amount, 1000);
   assert.match(failure.message, /bank-transfer quotes for 1000 GBP → EUR/);
   assert.match(failure.message, /service was unavailable/);
-  assert.match(failure.message, /2 quotes were saved/);
+  assert.match(failure.message, /3 quotes were saved/);
 });
 test("storage failures do not count unsaved quotes", () => {
   const result = summarizeQuoteUpdate(context, {
     quotes,
     storage: { saved: false, error: "Could not save to MongoDB" },
   });
-  assert.deepEqual(result.quotes, { Wise: 0, Revolut: 0 });
+  assert.deepEqual(result.quotes, { Wise: 0, Revolut: 0, Remitly: 0 });
   assert.equal(result.failures[0].stage, "storage");
   assert.match(result.failures[0].message, /Could not save to MongoDB/);
   assert.match(result.failures[0].message, /0 quotes were saved/);
@@ -87,7 +88,7 @@ test("response size stays bounded for large batches, Unicode and JSON escaping",
 test("small responses retain all details and success stays minimal", async () => {
   const { serializeUpdateResponse } =
     await import("../lib/quotes/quote-update-result.js");
-  const counts = { Wise: 420, Revolut: 2100 };
+  const counts = { Wise: 420, Revolut: 2100, Remitly: 600 };
   assert.deepEqual(JSON.parse(serializeUpdateResponse(counts, [])), {
     success: true,
     quotes: counts,

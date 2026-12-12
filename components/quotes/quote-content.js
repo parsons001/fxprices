@@ -11,6 +11,7 @@ import {
   targetCurrenciesForSource,
 } from "../../lib/config/currency-pairs";
 import {
+  DEFAULT_SEND_SELECTED_PROVIDERS,
   DEFAULT_SELECTED_PROVIDERS,
   resolveSelectedProviders,
 } from "../../lib/quotes/provider-filters";
@@ -34,6 +35,10 @@ export default function QuoteContent({
   const searchParamsKey = searchParams.toString();
   const requestId = useRef(0);
   const metadataRequestId = useRef(0);
+  const defaultProviders =
+    mode === "send"
+      ? DEFAULT_SEND_SELECTED_PROVIDERS
+      : DEFAULT_SELECTED_PROVIDERS;
   const [selectedCountry, setSelectedCountry] = useState(senderCountry);
   const [selectedSourceCurrency, setSelectedSourceCurrency] =
     useState(sourceCurrency);
@@ -43,7 +48,10 @@ export default function QuoteContent({
     useState(selectedAmount);
   const [selectedDaysValue, setSelectedDaysValue] = useState(selectedDays);
   const [selectedProviders, setSelectedProviders] = useState(() =>
-    resolveSelectedProviders({ providers: searchParams.getAll("providers") }),
+    resolveSelectedProviders(
+      { providers: searchParams.getAll("providers") },
+      mode,
+    ),
   );
   const [availableCurrencies, setAvailableCurrencies] = useState(currencies);
   const [availableSourceCurrencies, setAvailableSourceCurrencies] =
@@ -79,9 +87,12 @@ export default function QuoteContent({
 
   useEffect(() => {
     setSelectedProviders(
-      resolveSelectedProviders({
-        providers: new URLSearchParams(searchParamsKey).getAll("providers"),
-      }),
+      resolveSelectedProviders(
+        {
+          providers: new URLSearchParams(searchParamsKey).getAll("providers"),
+        },
+        mode,
+      ),
     );
   }, [searchParamsKey]);
 
@@ -238,7 +249,7 @@ export default function QuoteContent({
     setSelectedProviders(providers);
     const currentQuery = window.location.search.slice(1);
     const next = new URLSearchParams(currentQuery);
-    if (providers.length === DEFAULT_SELECTED_PROVIDERS.length) {
+    if (providers.length === defaultProviders.length) {
       next.delete("providers");
     } else {
       next.set("providers", providers.join(","));
@@ -259,6 +270,7 @@ export default function QuoteContent({
         sourceCurrency={selectedSourceCurrency}
         sourceCurrencies={availableSourceCurrencies}
         selectedProviders={selectedProviders}
+        mode={mode}
         isPending={isLoading}
         onFilterChange={updateFilter}
         onProvidersChange={updateProviders}

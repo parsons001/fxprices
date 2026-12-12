@@ -141,7 +141,7 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
   t.mock.method(conversionStore, "save", async () => "id");
   t.mock.method(sendStore, "save", async () => "id");
   for (const country of ["IE"]) {
-    t.mock.method(globalThis, "fetch", async (url) => {
+    t.mock.method(globalThis, "fetch", async (url, options) => {
       const u = new URL(url);
       if (u.hostname === "wise.com") {
         assert.equal(u.searchParams.get("sourceCurrency"), "EUR");
@@ -158,6 +158,35 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
             targetAmount: 84.15,
           })),
         );
+      }
+      if (u.hostname === "api.remitly.com") {
+        const request = JSON.parse(options.body);
+        assert.equal(request.variables.input.corridor.source, "IRL");
+        assert.equal(request.variables.input.corridor.target, "GBR");
+        assert.equal(
+          request.variables.input.cross.sourceCurrency.alpha3,
+          "EUR",
+        );
+        return Response.json({
+          data: {
+            remittanceEstimate: {
+              selectionEstimate: {
+                payOutMethod: "BANK_DEPOSIT",
+                exchangeRate: { baseRate: 0.85 },
+                feeBreakdown: {
+                  finalFeeAmount: { amount: 1, currency: "EUR" },
+                },
+                sendAmountBreakdown: {
+                  totalSendAmount: { amount: 100, currency: "EUR" },
+                  totalChargeAmount: { amount: 101, currency: "EUR" },
+                },
+                receiveAmountBreakdown: {
+                  totalReceiveAmount: { amount: 84.15, currency: "GBP" },
+                },
+              },
+            },
+          },
+        });
       }
       if (u.pathname.includes("remittance")) {
         assert.equal(u.searchParams.get("senderCountry"), country);
@@ -208,7 +237,7 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
       assert.deepEqual(result.errors, []);
       assert.equal(
         result.quotes.length,
-        update === fetchAndStoreConversion ? 6 : 2,
+        update === fetchAndStoreConversion ? 6 : 3,
       );
       assert.equal(result.quotes[1].receivedAmount, 84.15);
       assert.equal(result.sourceCurrency, "EUR");

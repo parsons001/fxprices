@@ -8,7 +8,7 @@ import { SENDER_COUNTRIES } from "../../lib/config/sender-countries";
 import { money } from "../../lib/utils/format";
 import {
   DEFAULT_SELECTED_PROVIDERS,
-  QUOTE_FILTER_OPTIONS,
+  quoteFilterOptions,
 } from "../../lib/quotes/provider-filters";
 import {
   Combobox,
@@ -30,6 +30,7 @@ export default function FilterControls({
   currency,
   days,
   selectedProviders = DEFAULT_SELECTED_PROVIDERS,
+  mode = "convert",
   senderCountry = "GB",
   sourceCurrency = "GBP",
   sourceCurrencies = [],
@@ -38,6 +39,7 @@ export default function FilterControls({
   onProvidersChange,
 }) {
   const providerAnchor = useComboboxAnchor();
+  const providerOptions = quoteFilterOptions(mode);
 
   return (
     <Card as="section" aria-labelledby="filter-heading" aria-busy={isPending}>
@@ -121,7 +123,7 @@ export default function FilterControls({
           <Combobox
             multiple
             autoHighlight
-            items={QUOTE_FILTER_OPTIONS.map(({ value }) => value)}
+            items={providerOptions.map(({ value }) => value)}
             value={selectedProviders}
             onValueChange={onProvidersChange}
           >
@@ -132,7 +134,7 @@ export default function FilterControls({
                     {values.map((value) => (
                       <ComboboxChip key={value}>
                         {
-                          QUOTE_FILTER_OPTIONS.find(
+                          providerOptions.find(
                             (option) => option.value === value,
                           )?.label
                         }
@@ -152,9 +154,8 @@ export default function FilterControls({
                 {(value) => (
                   <ComboboxItem key={value} value={value}>
                     {
-                      QUOTE_FILTER_OPTIONS.find(
-                        (option) => option.value === value,
-                      )?.label
+                      providerOptions.find((option) => option.value === value)
+                        ?.label
                     }
                   </ComboboxItem>
                 )}

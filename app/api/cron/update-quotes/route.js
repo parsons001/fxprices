@@ -108,7 +108,7 @@ export async function GET(request) {
       update.result ?? { error: update.error },
     ),
   }));
-  const quotes = { Wise: 0, Revolut: 0 };
+  const quotes = { Wise: 0, Revolut: 0, Remitly: 0 };
   for (const update of results) {
     for (const provider of Object.keys(quotes))
       quotes[provider] += update.summary.quotes[provider];

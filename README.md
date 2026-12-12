@@ -83,7 +83,7 @@ The site navigation links to `/dashboard` (market overview), `/convert` (saved c
 
 The bearer-protected `/api/cron/update-quotes` now updates both Convert and Send, with a `mode` on each result and explicit provider errors. There is no automatic Vercel schedule.
 
-Send uses Wise `gateway/v1/price` with `BALANCE` funding and `BANK_TRANSFER` payout. Revolut uses `api/remittance/routes`, selecting `BANK` and the API's plan fees. Source amounts are major GBP units for Wise and minor GBP units for Revolut. Revolut received amounts deduct the API total fee from the GBP budget before applying the quoted rate. No conversion-plan fee estimates are reused for transfers.
+Send uses Wise `gateway/v1/price` with `BALANCE` funding and `BANK_TRANSFER` payout. Revolut uses `api/remittance/routes`, selecting `BANK` and the API's plan fees. Remitly uses the public `graphql-public` endpoint's `MarketingCalculatorEstimate` operation for its bank-deposit estimate; it is available only in Send. Source amounts use major source-currency units. Revolut received amounts deduct the API total fee from the source-currency budget before applying the quoted rate. No conversion-plan fee estimates are reused for transfers.
 
 Recipient countries are explicit in `lib/config/send-countries.js`: EUR→ES, AED→AE, AUD→AU, CAD→CA, USD→US, PLN→PL, RON→RO, CHF→CH, ZAR→ZA, INR→IN, PHP→PH, BDT→BD, PKR→PK, JPY→JP. The country is shown on Send. Unsupported currency/country mappings return an error instead of using an unrelated route. Intermediary-bank fees are not included in the comparison.
 
@@ -107,7 +107,7 @@ Quote `sourceAmount`, `feeGbp` and related amount fields use the snapshot's `sou
 - `lib/api/`: shared API handlers and metadata responses.
 - `lib/config/`: supported currencies, amounts and countries.
 - `lib/db/`: MongoDB access, snapshot stores and write queue.
-- `lib/providers/`: Wise/Revolut fetching and Revolut plan calculations.
+- `lib/providers/`: Wise, Revolut and Remitly fetching and Revolut plan calculations.
 - `lib/quotes/`: filters, fee comparisons, snapshots and update summaries.
 - `lib/charts/`: history aggregation and CSV exports.
 - `lib/utils/`: formatting and CSS class helpers.
@@ -123,4 +123,4 @@ Optional Global Config key `FX_QUOTE_EXCLUSIONS` excludes exact provider request
 ]
 ```
 
-When the key is absent, exclusions default to `[]` (all requests enabled). There are no built-in exclusions. The rule above is an example; only explicitly configured rules are applied. Providers are `Wise` and `Revolut`. Rules apply to all sender countries and both send and conversion requests. Other amounts, pairs, and providers continue running. Excluded requests produce no provider errors or timing entries. Cron jobs excluded for both providers are not scheduled.
+When the key is absent, exclusions default to `[]` (all requests enabled). There are no built-in exclusions. The rule above is an example; only explicitly configured rules are applied. Providers are `Wise`, `Revolut` and `Remitly`; Remitly rules apply to Send only. Other provider rules apply wherever that provider is available. Rules apply to all sender countries. Other amounts and pairs continue running. Excluded requests produce no provider errors or timing entries. Cron jobs excluded for every applicable provider are not scheduled.

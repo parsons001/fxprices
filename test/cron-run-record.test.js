@@ -95,6 +95,7 @@ test("cron run records support failures before quote jobs start", () => {
   assert.equal(run.status, "failed");
   assert.equal(run.error, "Configuration unavailable");
   assert.equal(run.totals.jobs, 0);
+  assert.deepEqual(run.totals.quotes, { Wise: 0, Revolut: 0, Remitly: 0 });
   assert.equal(Object.hasOwn(run, "jobs"), false);
 });
 

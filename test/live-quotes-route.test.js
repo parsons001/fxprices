@@ -48,6 +48,28 @@ test("Live quote endpoint returns both quote types without saving them", async (
           sourceAmount: 100,
         },
       ]);
+    if (parsed.hostname === "api.remitly.com")
+      return Response.json({
+        data: {
+          remittanceEstimate: {
+            selectionEstimate: {
+              payOutMethod: "BANK_DEPOSIT",
+              payInMethod: "BANK_ACCOUNT",
+              exchangeRate: { baseRate: 1.2 },
+              feeBreakdown: {
+                finalFeeAmount: { amount: 1, currency: "GBP" },
+              },
+              sendAmountBreakdown: {
+                totalSendAmount: { amount: 100, currency: "GBP" },
+                totalChargeAmount: { amount: 101, currency: "GBP" },
+              },
+              receiveAmountBreakdown: {
+                totalReceiveAmount: { amount: 118.8, currency: "EUR" },
+              },
+            },
+          },
+        },
+      });
     if (parsed.pathname.includes("exchange/quote"))
       return Response.json({
         rate: { rate: 1.2, weekend: false },
@@ -100,6 +122,11 @@ test("Live quote endpoint returns both quote types without saving them", async (
   assert.ok(body.results.some((result) => result.mode === "convert"));
   assert.ok(body.results.some((result) => result.mode === "send"));
   assert.ok(body.results.every((result) => result.quotes.length >= 2));
+  assert.ok(
+    body.results
+      .find((result) => result.mode === "send")
+      .quotes.some((quote) => quote.provider === "Remitly"),
+  );
   assert.ok(body.results.every((result) => !("storage" in result)));
   assert.equal(conversionSave.mock.calls.length, 0);
   assert.equal(sendSave.mock.calls.length, 0);
