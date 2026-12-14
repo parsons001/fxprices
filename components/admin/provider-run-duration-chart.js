@@ -12,6 +12,7 @@ import {
 const chartConfig = {
   Wise: { label: "Wise", color: "#2563eb" },
   Revolut: { label: "Revolut", color: "#b93429" },
+  Remitly: { label: "Remitly", color: "#6b4eff" },
 };
 
 function formatDuration(value) {
@@ -84,7 +85,7 @@ export default function ProviderRunDurationChart({ data }) {
               type="monotone"
               stroke={config.color}
               strokeWidth={2}
-              dot={{ r: 3 }}
+              dot={{ r: 3, fill: config.color, stroke: config.color }}
               connectNulls={false}
               isAnimationActive={false}
             />
