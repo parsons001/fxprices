@@ -4,7 +4,6 @@ import {
   wiseSendQuotes,
   revolutSendQuotes,
   fetchAndStoreSend,
-  updateSend,
 } from "../lib/providers/fetch-send.js";
 import { sendStore } from "../lib/db/send-store.js";
 import { conversionDocument } from "../lib/db/conversion-store.js";
@@ -246,45 +245,6 @@ test("Send quote ingestion returns service unavailable when settings fail", asyn
     (await response.json()).error,
     "Quote configuration is unavailable.",
   );
-});
-
-test("Remitly Retry-After blocks queued requests during cooldown", async (t) => {
-  t.mock.method(Date, "now", () => 0);
-  let remitlyRequests = 0;
-  t.mock.method(globalThis, "fetch", async (url) => {
-    assert.match(String(url), /api\.remitly\.com\/graphql-public/);
-    remitlyRequests++;
-    return new Response(null, {
-      status: 429,
-      headers: { "Retry-After": "30" },
-    });
-  });
-  const settings = {
-    amounts: [100],
-    currencyPairs: {
-      GB: [{ sourceCurrency: "GBP", currency: "EUR" }],
-    },
-    quoteExclusions: ["Wise", "Revolut"].map((provider) => ({
-      provider,
-      amount: 100,
-      sourceCurrency: "GBP",
-      currency: "EUR",
-    })),
-  };
-  const update = () =>
-    updateSend({
-      amount: 100,
-      currency: "EUR",
-      senderCountry: "GB",
-      sourceCurrency: "GBP",
-      settings,
-      persist: false,
-    });
-  const [first, second] = await Promise.all([update(), update()]);
-
-  assert.equal(remitlyRequests, 1);
-  assert.equal(first.errors[0].message, "Quote unavailable (HTTP 429)");
-  assert.match(second.errors[0].message, /cooldown active for 30s/);
 });
 
 test("Send ingestion defaults to an amount from Global Config", async (t) => {

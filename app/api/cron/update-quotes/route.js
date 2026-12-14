@@ -8,7 +8,7 @@ import { cronRunStore } from "../../../../lib/db/cron-run-store.js";
 import { createCronRunRecord } from "../../../../lib/quotes/cron-run-record.js";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 export const runtime = "nodejs";
 const UPDATE_COUNTRIES = ["GB", "IE"];
 
