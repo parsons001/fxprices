@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 // Simulate another server process updating the persisted counter.
 let dataPoints = 100;
 let latestPipeline;
+let queuedDataPoints = 0;
 const latestFilters = [];
 const db = {
   collection(name) {
@@ -15,6 +16,8 @@ const db = {
         return null;
       },
       aggregate(pipeline) {
+        if (name === "cron_runs")
+          return { toArray: async () => [{ dataPoints: queuedDataPoints }] };
         latestPipeline = pipeline;
         return { toArray: async () => [] };
       },
@@ -105,4 +108,17 @@ test("latest snapshot lookup uses indexable GB/GBP match branches", async (t) =>
       { senderCountry: { $exists: false }, sourceCurrency: "GBP" },
     ],
   });
+});
+
+test("all-time count includes queue run totals without changing the legacy counter", async (t) => {
+  const previous = process.env.MONGODB_URI;
+  process.env.MONGODB_URI = "mongodb://unused";
+  t.after(() => {
+    if (previous === undefined) delete process.env.MONGODB_URI;
+    else process.env.MONGODB_URI = previous;
+  });
+  queuedDataPoints = 12;
+  const store = createQuoteStore("queued_count_test");
+  assert.equal(await store.allTimeDataPoints(), 137);
+  assert.equal(dataPoints, 125);
 });

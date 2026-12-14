@@ -1,8 +1,9 @@
-import { test } from "node:test";
+import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { ObjectId } from "mongodb";
 
-// A transaction-boundary fake: force failures after snapshot insertion and
-// verify a retry cannot leave partial job/counter writes or duplicate rows.
+// Standalone database fake: writes are atomic individually and never roll back.
+// Faults occur AFTER a write, simulating a lost acknowledgement or process crash.
 const runId = "0123456789abcdef01234567";
 const context = {
   mode: "convert",
@@ -11,72 +12,140 @@ const context = {
   currency: "EUR",
   amount: 100,
 };
-let data;
-let failMetrics = false;
-let activeSession;
-function field(document, path) {
-  return path.split(".").reduce((value, key) => value?.[key], document);
-}
-function set(document, path, value) {
+let collections;
+let failAfter;
+let oldUri;
+const copy = (value) => {
+  if (value instanceof ObjectId) return new ObjectId(value);
+  if (value instanceof Date) return new Date(value);
+  if (Array.isArray(value)) return value.map(copy);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, copy(v)]),
+    );
+  return value;
+};
+const get = (doc, path) =>
+  path.split(".").reduce((value, key) => value?.[key], doc);
+function set(doc, path, value) {
   const keys = path.split(".");
   const last = keys.pop();
-  const parent = keys.reduce((value, key) => (value[key] ??= {}), document);
-  parent[last] = value;
+  const parent = keys.reduce((value, key) => (value[key] ??= {}), doc);
+  parent[last] = copy(value);
 }
-function apply(document, update) {
-  for (const [path, value] of Object.entries(update.$set ?? {}))
-    set(document, path, value);
-  for (const path of Object.keys(update.$unset ?? {})) {
-    const keys = path.split(".");
-    const last = keys.pop();
-    delete keys.reduce((value, key) => value[key], document)[last];
-  }
-  for (const [path, value] of Object.entries(update.$inc ?? {}))
-    set(document, path, (field(document, path) ?? 0) + value);
-  for (const [path, value] of Object.entries(update.$min ?? {}))
-    set(document, path, Math.min(field(document, path) ?? Infinity, value));
-  for (const [path, value] of Object.entries(update.$max ?? {}))
-    set(document, path, Math.max(field(document, path) ?? -Infinity, value));
-  for (const [path, value] of Object.entries(update.$push ?? {}))
+const equal = (a, b) =>
+  a instanceof ObjectId || b instanceof ObjectId
+    ? String(a) === String(b)
+    : a === b;
+function matches(doc, filter) {
+  return Object.entries(filter).every(([key, expected]) => {
+    if (key === "$and") return expected.every((entry) => matches(doc, entry));
+    if (key === "$or") return expected.some((entry) => matches(doc, entry));
+    const actual = get(doc, key);
+    if (
+      expected &&
+      typeof expected === "object" &&
+      !(expected instanceof ObjectId) &&
+      !(expected instanceof Date)
+    ) {
+      return Object.entries(expected).every(([op, value]) => {
+        if (op === "$ne")
+          return Array.isArray(actual)
+            ? !actual.includes(value)
+            : !equal(actual, value);
+        if (op === "$exists") return (actual !== undefined) === value;
+        if (op === "$in") return value.includes(actual);
+        if (op === "$lte") return actual <= value;
+        throw new Error(`Unsupported test filter ${op}`);
+      });
+    }
+    return equal(actual, expected);
+  });
+}
+function apply(doc, update, inserted = false) {
+  if (inserted)
+    for (const [key, value] of Object.entries(update.$setOnInsert ?? {}))
+      set(doc, key, value);
+  for (const [key, value] of Object.entries(update.$set ?? {}))
+    set(doc, key, value);
+  for (const key of Object.keys(update.$unset ?? {})) delete doc[key];
+  for (const [key, value] of Object.entries(update.$inc ?? {}))
+    set(doc, key, (get(doc, key) ?? 0) + value);
+  for (const [key, value] of Object.entries(update.$min ?? {}))
+    if (get(doc, key) === undefined || value < get(doc, key))
+      set(doc, key, value);
+  for (const [key, value] of Object.entries(update.$max ?? {}))
+    if (get(doc, key) === undefined || value > get(doc, key))
+      set(doc, key, value);
+  for (const [key, value] of Object.entries(update.$addToSet ?? {}))
+    set(doc, key, [...new Set([...(get(doc, key) ?? []), value])]);
+  for (const [key, value] of Object.entries(update.$push ?? {}))
     set(
-      document,
-      path,
-      [...field(document, path), ...value.$each].slice(0, value.$slice),
+      doc,
+      key,
+      [...(get(doc, key) ?? []), ...value.$each].slice(0, value.$slice),
     );
+}
+function fault(name, method) {
+  if (failAfter === `${name}.${method}`) {
+    failAfter = null;
+    throw new Error("Lost write acknowledgement");
+  }
 }
 const db = {
   collection(name) {
+    const rows = (collections[name] ??= []);
+    function update(filter, change, options = {}) {
+      assert.equal(
+        options.session,
+        undefined,
+        "No transactional session on standalone MongoDB",
+      );
+      let doc = rows.find((row) => matches(row, filter));
+      let inserted = false;
+      if (!doc && options.upsert) {
+        doc = { _id: copy(filter._id) };
+        rows.push(doc);
+        inserted = true;
+      }
+      if (doc) apply(doc, change, inserted);
+      return doc;
+    }
     return {
-      async findOneAndUpdate(filter, update, options) {
-        assert.equal(options.session, activeSession);
-        if (name === "quote_jobs") {
-          if (
-            !Object.entries(filter).every(
-              ([path, value]) => field(data.jobs[filter._id], path) === value,
-            )
-          )
-            return null;
-          apply(data.jobs[filter._id], update);
-          return structuredClone(data.jobs[filter._id]);
-        }
-        assert.equal(name, "cron_runs");
-        assert.equal(filter._id.toString(), runId);
-        apply(data.run, update);
-        return structuredClone(data.run);
+      async createIndex() {},
+      async findOne(filter) {
+        return copy(rows.find((row) => matches(row, filter)) ?? null);
       },
-      async insertOne(document, options) {
-        assert.equal(options.session, activeSession);
-        assert.equal(name, "conversion_snapshots");
-        data.snapshots.push(document);
+      find(filter) {
+        return {
+          toArray: async () =>
+            rows.filter((row) => matches(row, filter)).map(copy),
+        };
       },
-      async updateOne(filter, update, options) {
-        assert.equal(options.session, activeSession);
-        if (name === "quote_metrics") {
-          if (failMetrics) throw new Error("Injected metrics failure");
-          data.dataPoints += update.$inc.dataPoints;
-        } else {
-          assert.equal(name, "cron_runs");
-          apply(data.run, update);
+      aggregate() {
+        return { toArray: async () => [] };
+      },
+      async insertOne(document) {
+        rows.push(copy(document));
+        fault(name, "insertOne");
+        return { insertedId: document._id };
+      },
+      async updateOne(filter, change, options) {
+        const doc = update(filter, change, options);
+        fault(name, "updateOne");
+        return { matchedCount: doc ? 1 : 0 };
+      },
+      async findOneAndUpdate(filter, change, options) {
+        const doc = update(filter, change, options);
+        fault(name, "findOneAndUpdate");
+        return copy(doc);
+      },
+      async bulkWrite(operations) {
+        for (const { updateOne } of operations) {
+          update(updateOne.filter, updateOne.update, {
+            upsert: updateOne.upsert,
+          });
+          fault(name, "bulkWrite");
         }
       },
     };
@@ -86,45 +155,32 @@ globalThis.fxMongo = {
   connection: Promise.resolve({
     db: () => db,
     startSession() {
-      const session = {
-        async withTransaction(callback) {
-          activeSession = session;
-          const before = structuredClone(data);
-          try {
-            return await callback();
-          } catch (error) {
-            data = before;
-            throw error;
-          }
-        },
-        async endSession() {
-          activeSession = null;
-        },
-      };
-      return session;
+      assert.fail("Transactions are unsupported");
     },
   }),
 };
 const { quoteJobStore } = await import("../lib/db/quote-job-store.js");
 
-function outcome(provider) {
+function outcome(provider, failed = false) {
   return {
     ...context,
     fetchedAt: "2026-12-14T12:00:00.000Z",
-    quotes: [
-      {
-        provider,
-        rate: 1.2,
-        feeGbp: 0,
-        sourceAmount: 100,
-        receivedAmount: 120,
-      },
-    ],
-    errors: [],
+    quotes: failed
+      ? []
+      : [
+          {
+            provider,
+            rate: 1.2,
+            feeGbp: 0,
+            sourceAmount: 100,
+            receivedAmount: 120,
+          },
+        ],
+    errors: failed ? [{ provider, message: "HTTP 403" }] : [],
     providerResults: [
       {
         provider,
-        status: "success",
+        status: failed ? "failed" : "success",
         durationMs: 10,
         startedAtMs: 100,
         completedAtMs: 110,
@@ -132,154 +188,133 @@ function outcome(provider) {
     ],
   };
 }
-
-test("snapshot, completion and counters roll back together; replay commits exactly once", async (t) => {
-  const previous = process.env.MONGODB_URI;
+beforeEach(() => {
+  oldUri = process.env.MONGODB_URI;
   process.env.MONGODB_URI = "mongodb://unused";
-  t.after(() => {
-    if (previous === undefined) delete process.env.MONGODB_URI;
-    else process.env.MONGODB_URI = previous;
-  });
-  data = {
-    jobs: {
-      wise: {
-        _id: "wise",
-        provider: "Wise",
-        status: "running",
-        token: "wise-token",
-        runId,
-        context,
+  failAfter = null;
+  collections = {
+    quote_jobs: ["Wise", "Revolut"].map((provider) => ({
+      _id: provider,
+      provider,
+      runId,
+      context,
+      token: provider,
+      status: "running",
+      result: outcome(provider),
+    })),
+    cron_runs: [
+      {
+        _id: new ObjectId(runId),
+        kind: "queued",
+        startedAt: new Date(),
+        jobsPrepared: true,
+        progress: { total: 2, completed: 0, pending: 2, failed: 0 },
+        totals: { quotes: { Wise: 0, Revolut: 0, Remitly: 0 }, failures: 0 },
+        providerStats: {},
+        failures: [],
       },
-      revolut: {
-        _id: "revolut",
-        provider: "Revolut",
-        status: "running",
-        token: "revolut-token",
-        runId,
-        context,
-      },
-    },
-    run: {
-      _id: runId,
-      startedAt: new Date(),
-      progress: { total: 2, completed: 0, pending: 2, failed: 0 },
-      totals: { quotes: { Wise: 0, Revolut: 0, Remitly: 0 }, failures: 0 },
-      providerStats: {},
-      failures: [],
-    },
-    snapshots: [],
-    dataPoints: 100,
+    ],
+    quote_metrics: [
+      { _id: "conversion_snapshots:dataPoints", dataPoints: 100 },
+      { _id: "send_snapshots:dataPoints", dataPoints: 0 },
+    ],
   };
-  await quoteJobStore.finish("wise", "Wise", "wise-token", outcome("Wise"));
-  assert.equal(data.run.progress.completed, 1);
-  assert.equal(
-    data.snapshots.length,
-    1,
-    "Wise saves immediately while Revolut is still running",
-  );
-
-  failMetrics = true;
-  await assert.rejects(
-    quoteJobStore.finish(
-      "revolut",
-      "Revolut",
-      "revolut-token",
-      outcome("Revolut"),
-    ),
-    /Injected/,
-  );
-  assert.equal(data.jobs.revolut.status, "running");
-  assert.equal(data.snapshots.length, 1);
-  assert.equal(data.run.progress.completed, 1);
-  assert.equal(data.dataPoints, 101);
-
-  failMetrics = false;
-  await quoteJobStore.finish(
-    "revolut",
-    "Revolut",
-    "revolut-token",
-    outcome("Revolut"),
-  );
-  await quoteJobStore.finish(
-    "revolut",
-    "Revolut",
-    "revolut-token",
-    outcome("Revolut"),
-  );
-  await quoteJobStore.finish("wise", "Wise", "wise-token", outcome("Wise"));
-  assert.equal(data.snapshots.length, 2);
-  assert.equal(data.snapshots[0].quotes.length, 1);
-  assert.equal(data.snapshots[1].quotes.length, 1);
-  assert.equal(data.snapshots[0].provider, "Wise");
-  assert.equal(data.snapshots[1].provider, "Revolut");
-  assert.equal(data.snapshots[0].midMarketRate, 1.2);
-  assert.equal(data.dataPoints, 102);
-  assert.deepEqual(data.run.progress, {
-    total: 2,
-    completed: 2,
-    pending: 0,
-    failed: 0,
-  });
-  assert.deepEqual(data.run.totals.quotes, { Wise: 1, Revolut: 1, Remitly: 0 });
-  assert.equal(data.run.status, "success");
-  assert.ok(data.run.completedAt instanceof Date);
+});
+afterEach(() => {
+  if (oldUri === undefined) delete process.env.MONGODB_URI;
+  else process.env.MONGODB_URI = oldUri;
 });
 
-test("a terminal provider failure neither fails nor delays another provider job", async (t) => {
-  const previous = process.env.MONGODB_URI;
-  process.env.MONGODB_URI = "mongodb://unused";
-  t.after(() => {
-    if (previous === undefined) delete process.env.MONGODB_URI;
-    else process.env.MONGODB_URI = previous;
+for (const stage of [
+  "conversion_snapshots.updateOne",
+  "cron_runs.findOneAndUpdate",
+  "quote_jobs.updateOne",
+]) {
+  test(`completion recovers after ${stage} loses its acknowledgement`, async () => {
+    failAfter = stage;
+    await assert.rejects(
+      quoteJobStore.finish("Wise", "Wise", "Wise", outcome("Wise")),
+      /Lost write/,
+    );
+    await quoteJobStore.finish("Wise", "Wise", "Wise", outcome("Wise"));
+    await quoteJobStore.finish("Wise", "Wise", "Wise", outcome("Wise"));
+    assert.equal(collections.conversion_snapshots.length, 1);
+    assert.equal(collections.quote_jobs[0].status, "succeeded");
+    assert.equal(collections.quote_jobs[1].status, "running");
+    assert.equal(collections.cron_runs[0].progress.completed, 1);
+    assert.equal(collections.cron_runs[0].storedQuotes.conversion_snapshots, 1);
+    assert.equal(
+      collections.quote_metrics[0].dataPoints,
+      100,
+      "Legacy counter is not incremented by queue jobs",
+    );
   });
-  data = {
-    jobs: {
-      wise: {
-        _id: "wise",
-        provider: "Wise",
-        status: "running",
-        token: "wise-token",
-        runId,
-        context,
-      },
-      revolut: {
-        _id: "revolut",
-        provider: "Revolut",
-        status: "running",
-        token: "revolut-token",
-        runId,
-        context,
-      },
-    },
-    run: {
-      _id: runId,
-      startedAt: new Date(),
-      progress: { total: 2, completed: 0, pending: 2, failed: 0 },
-      totals: { quotes: { Wise: 0, Revolut: 0, Remitly: 0 }, failures: 0 },
-      providerStats: {},
-      failures: [],
-    },
-    snapshots: [],
-    dataPoints: 0,
-  };
-  const failure = outcome("Wise");
-  failure.quotes = [];
-  failure.errors = [{ provider: "Wise", message: "HTTP 403" }];
-  failure.providerResults[0].status = "failed";
-  await quoteJobStore.finish("wise", "Wise", "wise-token", failure);
-  assert.equal(data.jobs.wise.status, "failed");
-  assert.equal(data.jobs.revolut.status, "running");
-  assert.equal(data.run.progress.pending, 1);
+}
+
+test("concurrent duplicate completion creates one snapshot and counts once", async () => {
+  await Promise.all(
+    Array.from({ length: 3 }, () =>
+      quoteJobStore.finish("Wise", "Wise", "Wise", outcome("Wise")),
+    ),
+  );
+  assert.equal(collections.conversion_snapshots.length, 1);
+  assert.equal(collections.cron_runs[0].progress.completed, 1);
+  assert.deepEqual(collections.cron_runs[0].completedJobIds, ["Wise"]);
+});
+
+test("last-job completion recovers after run finalization fails", async () => {
+  await quoteJobStore.finish("Wise", "Wise", "Wise", outcome("Wise"));
+  failAfter = "cron_runs.updateOne";
+  await assert.rejects(
+    quoteJobStore.finish("Revolut", "Revolut", "Revolut", outcome("Revolut")),
+    /Lost write/,
+  );
   await quoteJobStore.finish(
-    "revolut",
     "Revolut",
-    "revolut-token",
+    "Revolut",
+    "Revolut",
     outcome("Revolut"),
   );
-  assert.equal(data.jobs.revolut.status, "succeeded");
-  assert.equal(data.snapshots.length, 2);
-  assert.equal(data.snapshots[1].quotes[0].provider, "Revolut");
-  assert.equal(data.run.status, "partial");
-  assert.equal(data.run.progress.failed, 1);
-  assert.equal(data.dataPoints, 1);
+  const run = collections.cron_runs[0];
+  assert.equal(run.status, "success");
+  assert.equal(run.progress.pending, 0);
+  assert.equal(run.storedQuotes.conversion_snapshots, 2);
+  assert.equal(collections.conversion_snapshots.length, 2);
+});
+
+test("a failed provider does not prevent a sibling from saving", async () => {
+  collections.quote_jobs[0].result = outcome("Wise", true);
+  await quoteJobStore.finish("Wise", "Wise", "Wise", outcome("Wise", true));
+  assert.equal(collections.quote_jobs[1].status, "running");
+  await quoteJobStore.finish(
+    "Revolut",
+    "Revolut",
+    "Revolut",
+    outcome("Revolut"),
+  );
+  assert.equal(collections.cron_runs[0].status, "partial");
+  assert.equal(collections.cron_runs[0].progress.failed, 1);
+  assert.equal(collections.cron_runs[0].storedQuotes.conversion_snapshots, 1);
+});
+
+test("job creation resumes a partially persisted batch without resetting existing jobs", async () => {
+  const settings = {
+    amounts: [100],
+    currencyPairs: { GB: [{ sourceCurrency: "GBP", currency: "EUR" }] },
+  };
+  const id = await quoteJobStore.create(["GB"], settings);
+  failAfter = "quote_jobs.bulkWrite";
+  await assert.rejects(quoteJobStore.pendingJobs(id), /Lost write/);
+  const first = collections.quote_jobs.find((job) => job.runId === id);
+  first.status = "succeeded";
+  first.attempts = 3;
+  const pending = await quoteJobStore.pendingJobs(id);
+  assert.equal(
+    collections.quote_jobs.filter((job) => job.runId === id).length,
+    5,
+  );
+  assert.equal(pending.length, 4);
+  assert.equal(first.status, "succeeded");
+  assert.equal(first.attempts, 3);
+  assert.equal((await quoteJobStore.run(id)).jobsPrepared, true);
 });

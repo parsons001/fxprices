@@ -60,6 +60,7 @@ test("status exposes progress but omits the saved configuration", async (t) => {
 });
 
 test("completed runs do not enqueue more work on resume", async (t) => {
+  t.mock.method(quoteJobStore, "pendingJobs", async () => []);
   t.mock.method(quoteJobStore, "run", async () => ({
     status: "partial",
     progress: { pending: 0 },

@@ -18,7 +18,8 @@ export async function GET(request, { params }) {
     const { runId } = await params;
     const run = await quoteJobStore.run(runId);
     if (!run) return cronJson({ error: "Run not found" }, 404);
-    const { configuration, providerStats, _id, ...record } = run;
+    const { configuration, providerStats, completedJobIds, _id, ...record } =
+      run;
     return cronJson({
       runId,
       ...record,
@@ -38,7 +39,11 @@ export async function POST(request, { params }) {
     const { runId } = await params;
     const run = await quoteJobStore.run(runId);
     if (!run) return cronJson({ error: "Run not found" }, 404);
-    if (!run.progress.pending) return cronJson({ runId, status: run.status });
+    if (
+      !run.progress.pending &&
+      !(await quoteJobStore.pendingJobs(runId)).length
+    )
+      return cronJson({ runId, status: run.status });
     await enqueueQuoteRun(runId, randomUUID());
     return cronJson(
       { runId, status: "queued", statusUrl: `/api/cron/runs/${runId}` },
