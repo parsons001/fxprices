@@ -65,7 +65,7 @@ test("latest snapshot markets use indexed point lookups", async (t) => {
     }),
     [],
   );
-  assert.equal(latestFilters.length, 2);
+  assert.equal(latestFilters.length, 6);
   assert.deepEqual(latestFilters[0], {
     $and: [
       {
@@ -76,6 +76,7 @@ test("latest snapshot markets use indexed point lookups", async (t) => {
         ],
       },
       { currency: "EUR", amount: 100 },
+      { provider: { $exists: false } },
     ],
   });
   assert.equal(latestPipeline, undefined);

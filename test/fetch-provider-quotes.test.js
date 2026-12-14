@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchProviderQuotes } from "../lib/providers/fetch-provider-quotes.js";
+import { trackProviderRequest } from "../lib/providers/shared/track-request.js";
 
 test("provider timings cover successful quote fetching", async () => {
-  const result = await fetchProviderQuotes("Wise", async () => {
+  const result = await trackProviderRequest("Wise", async () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     return [{ rate: 1.2 }];
   });
@@ -16,7 +16,7 @@ test("provider timings cover successful quote fetching", async () => {
 });
 
 test("provider failures return timed error details without rejecting", async () => {
-  const result = await fetchProviderQuotes("Revolut", async () => {
+  const result = await trackProviderRequest("Revolut", async () => {
     throw new Error("Quote unavailable (HTTP 503)");
   });
 

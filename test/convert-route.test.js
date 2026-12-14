@@ -4,7 +4,7 @@ import {
 } from "../lib/db/conversion-store.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchAndStoreConversion } from "../lib/providers/fetch-conversion.js";
+import { fetchAndStoreConversion } from "../lib/quotes/update-conversion.js";
 import { quoteMetadata } from "../lib/api/quote-metadata.js";
 import { markupFor, formatPct, trueCost } from "../lib/utils/format.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";

@@ -144,6 +144,8 @@ function ProviderMetrics({ runs, title, showErrors = false }) {
 
 function RunStatus({ status }) {
   const styles = {
+    queued: "bg-blue-50 text-blue-900",
+    running: "bg-blue-50 text-blue-900",
     success: "bg-emerald-50 text-emerald-800",
     partial: "bg-amber-50 text-amber-900",
     failed: "bg-red-50 text-red-900",
@@ -182,6 +184,13 @@ function RunDetails({ run, open = false }) {
         )}{" "}
         quotes · {numberFormat.format(run.totals?.failures ?? 0)} failures
       </p>
+      {run.progress && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Provider jobs: {run.progress.completed} of {run.progress.total}{" "}
+          finished · {run.progress.failed} failed · {run.progress.pending}{" "}
+          remaining
+        </p>
+      )}
       <div className="mt-3 text-sm text-muted-foreground">
         {run.settings && (
           <p>

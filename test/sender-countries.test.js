@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchAndStoreConversion } from "../lib/providers/fetch-conversion.js";
-import { fetchAndStoreSend } from "../lib/providers/fetch-send.js";
+import { fetchAndStoreConversion } from "../lib/quotes/update-conversion.js";
+import { fetchAndStoreSend } from "../lib/quotes/update-send.js";
 import {
   conversionStore,
   conversionDocument,

@@ -1,13 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  wiseSendQuotes,
-  revolutSendQuotes,
-  fetchAndStoreSend,
-} from "../lib/providers/fetch-send.js";
+import { sendQuotes } from "../lib/providers/wise/send/pricing.js";
+import { sendQuotes as revolutQuotes } from "../lib/providers/revolut/send/pricing.js";
+import { fetchAndStoreSend } from "../lib/quotes/update-send.js";
 import { sendStore } from "../lib/db/send-store.js";
 import { conversionDocument } from "../lib/db/conversion-store.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";
+
+const wiseSendQuotes = (data, currency, sourceCurrency) =>
+  sendQuotes(data, { currency, sourceCurrency });
+const revolutSendQuotes = (data, currency, amount, sourceCurrency) =>
+  revolutQuotes(data, { currency, amount, sourceCurrency });
 
 const wise = [
   {
@@ -194,7 +197,6 @@ test("Send uses separate storage, country routing, amount units and provider err
     result.quotes.find(({ provider }) => provider === "Remitly"),
     {
       provider: "Remitly",
-      option: "Bank deposit",
       rate: 1.2,
       feeGbp: 1,
       sourceAmount: 100,

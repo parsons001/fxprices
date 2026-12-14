@@ -187,7 +187,7 @@ function preparePair(pair, selectedProviders) {
         midMarketRate,
         markup: Number.isFinite(markup) ? Math.abs(markup) : markup,
         label: quoteLabel(quote),
-        fetchedAt: normalizedPair.fetchedAt,
+        fetchedAt: quote.fetchedAt ?? normalizedPair.fetchedAt,
       };
     });
   return { pair: normalizedPair, rows };

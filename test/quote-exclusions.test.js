@@ -4,7 +4,7 @@ import {
   parseQuoteExclusions,
   isQuoteExcluded,
 } from "../lib/config/quote-exclusions.js";
-import { updateSend } from "../lib/providers/fetch-send.js";
+import { updateSend } from "../lib/quotes/update-send.js";
 
 const context = {
   provider: "Revolut",
