@@ -159,6 +159,84 @@ function RunStatus({ status }) {
   );
 }
 
+function BatchStatus({ status }) {
+  const styles = {
+    queued: "bg-blue-50 text-blue-900",
+    running: "bg-blue-50 text-blue-900",
+    retrying: "bg-amber-50 text-amber-900",
+    succeeded: "bg-emerald-50 text-emerald-800",
+    partial: "bg-amber-50 text-amber-900",
+    failed: "bg-red-50 text-red-900",
+  };
+  return (
+    <span
+      className={`rounded-full px-2.5 py-1 text-xs font-medium ${styles[status] ?? "bg-muted text-muted-foreground"}`}
+    >
+      {status}
+    </span>
+  );
+}
+
+function BatchTable({ batches, emptyMessage, showRunDate = false }) {
+  if (!batches.length) {
+    return <p className="p-4 text-sm text-muted-foreground">{emptyMessage}</p>;
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-muted/40 text-xs text-muted-foreground">
+          <tr>
+            {showRunDate && <th className="px-3 py-2 font-medium">Run</th>}
+            <th className="px-3 py-2 font-medium">Provider</th>
+            <th className="px-3 py-2 font-medium">Batch</th>
+            <th className="px-3 py-2 font-medium">Jobs</th>
+            <th className="px-3 py-2 font-medium">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {batches.map((batch) => (
+            <tr
+              key={`${batch.runId ?? ""}-${batch.provider}-${batch.senderCountry}-${batch.sourceCurrency}-${batch.currency}`}
+              className="border-t"
+            >
+              {showRunDate && (
+                <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                  <LocalizedDate
+                    value={batch.run?.startedAt?.toISOString?.() ?? null}
+                    options={{ dateStyle: "short", timeStyle: "short" }}
+                  />
+                </td>
+              )}
+              <th scope="row" className="px-3 py-2 font-medium">
+                {batch.provider}
+              </th>
+              <td className="px-3 py-2">
+                {batch.senderCountry ?? "Unknown market"} ·{" "}
+                {batch.sourceCurrency && batch.currency
+                  ? `${batch.sourceCurrency} → ${batch.currency}`
+                  : "Currency pair unavailable"}
+              </td>
+              <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                {numberFormat.format(batch.completed)} of{" "}
+                {numberFormat.format(batch.total)} finished
+                {batch.failed > 0 && (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {numberFormat.format(batch.failed)} failed
+                  </span>
+                )}
+              </td>
+              <td className="px-3 py-2">
+                <BatchStatus status={batch.status} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function RunDetails({ run, open = false }) {
   return (
     <details open={open} className="px-5 py-4 sm:px-6">
@@ -200,6 +278,17 @@ function RunDetails({ run, open = false }) {
         )}
         {run.error && <p className="mt-2 text-red-800">{run.error}</p>}
         <ProviderMetrics runs={[run]} title="Provider summary" showErrors />
+        {(run.kind === "queued" || run.batches?.length > 0) && (
+          <section className="mt-4">
+            <h5 className="text-sm font-medium">Provider batches</h5>
+            <div className="mt-2 rounded-md border">
+              <BatchTable
+                batches={run.batches ?? []}
+                emptyMessage="No provider batches have been published for this run."
+              />
+            </div>
+          </section>
+        )}
       </div>
     </details>
   );
@@ -209,6 +298,13 @@ export default function CronRunsAnalytics({ runs }) {
   const overview = summarizeCronRuns(runs);
   const chartData = providerRunSeries(runs);
   const lastRun = runs[0];
+  const activeBatches = runs.flatMap((run) =>
+    (run.batches ?? [])
+      .filter((batch) =>
+        ["queued", "running", "retrying"].includes(batch.status),
+      )
+      .map((batch) => ({ ...batch, run })),
+  );
 
   return (
     <div className="mb-8 grid gap-8">
@@ -284,6 +380,24 @@ export default function CronRunsAnalytics({ runs }) {
             ]}
           />
         </div>
+      </section>
+
+      <section className="grid gap-3" aria-labelledby="running-batches-title">
+        <div>
+          <h2 id="running-batches-title" className="text-lg font-semibold">
+            Running batches
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Provider batches that still have queued, running, or retrying jobs.
+          </p>
+        </div>
+        <Card className="overflow-hidden">
+          <BatchTable
+            batches={activeBatches}
+            showRunDate
+            emptyMessage="There are no active provider batches."
+          />
+        </Card>
       </section>
 
       <section

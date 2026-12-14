@@ -249,8 +249,8 @@ test("batch publishing reports partial failures and reuses stable deduplication 
   const dependencies = {
     store: {
       pendingJobs: async () => [
-        { _id: "revolut", provider: "Revolut" },
-        { _id: "remitly", provider: "Remitly" },
+        { _id: "revolut", provider: "Revolut", context },
+        { _id: "remitly", provider: "Remitly", context },
       ],
     },
     publish: async (topic, messages) => {
@@ -276,9 +276,10 @@ test("publishing uses batches of at most 100 and continues after a batch fails",
   const dependencies = {
     store: {
       pendingJobs: async () =>
-        Array.from({ length: 205 }, (_, index) => ({
+        Array.from({ length: 201 }, (_, index) => ({
           _id: `job-${index}`,
           provider: "Wise",
+          context: { senderCountry: `country-${index}` },
         })),
     },
     publish: async (_topic, messages) => {
@@ -291,7 +292,7 @@ test("publishing uses batches of at most 100 and continues after a batch fails",
     enqueueQuoteRun("run", "generation", dependencies),
     /Queue unavailable/,
   );
-  assert.deepEqual(sizes, [100, 100, 5]);
+  assert.deepEqual(sizes, [100, 100, 1]);
 });
 
 test("an empty or completed run makes no queue request", async () => {
@@ -311,5 +312,166 @@ test("infrastructure retries never silently acknowledge unfinished jobs", () => 
   assert.deepEqual(
     queueRetry(new RetryQuoteJob("busy", 15), { deliveryCount: 100 }),
     { afterSeconds: 15 },
+  );
+});
+
+test("one message per country, provider and pair covers all amounts and modes", async () => {
+  const jobs = ["Wise", "Revolut", "Remitly"].flatMap((provider) =>
+    ["GB", "IE"].flatMap((senderCountry) =>
+      ["send", "convert"].flatMap((mode) =>
+        ["EUR", "USD"].flatMap((currency) =>
+          Array.from({ length: 30 }, (_, amount) => ({
+            _id: `${provider}-${senderCountry}-${mode}-${currency}-${amount}`,
+            provider,
+            context: {
+              senderCountry,
+              mode,
+              sourceCurrency: "GBP",
+              currency,
+              amount,
+            },
+          })),
+        ),
+      ),
+    ),
+  );
+  const sends = [];
+  const dependencies = {
+    store: { pendingJobs: async () => jobs },
+    publish: async (_, messages) => {
+      sends.push(messages);
+      return messages.map(() => ({ status: "sent" }));
+    },
+  };
+  await enqueueQuoteRun("run", "generation", dependencies);
+  assert.equal(sends[0].length, 12);
+  assert.deepEqual(sends[0][0].payload, {
+    runId: "run",
+    provider: "Wise",
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    currency: "EUR",
+  });
+  assert.equal(
+    new Set(
+      sends[0].map(
+        ({ payload }) =>
+          `${payload.provider}:${payload.senderCountry}:${payload.sourceCurrency}:${payload.currency}`,
+      ),
+    ).size,
+    12,
+  );
+  jobs.reverse();
+  await enqueueQuoteRun("run", "generation", dependencies);
+  assert.deepEqual(
+    sends[0].map((m) => m.idempotencyKey).sort(),
+    sends[1].map((m) => m.idempotencyKey).sort(),
+  );
+});
+
+test("country job reuses slots and configuration, isolates failures and skips completed requests on retry", async () => {
+  const jobs = Array.from({ length: 60 }, (_, i) => ({
+    _id: `job-${i}`,
+    runId: "run",
+    provider: "Wise",
+    context: { ...context, amount: i },
+    status: "queued",
+    attempts: 0,
+  }));
+  let acquired = 0,
+    released = 0,
+    reads = 0,
+    active = 0,
+    peak = 0,
+    calls = 0;
+  const store = {
+    countryJobs: async (
+      runId,
+      provider,
+      senderCountry,
+      sourceCurrency,
+      currency,
+    ) => {
+      assert.deepEqual(
+        [runId, provider, senderCountry, sourceCurrency, currency],
+        ["run", "Wise", "GB", "GBP", "EUR"],
+      );
+      return jobs;
+    },
+    acquireSlot: async () => ({ token: ++acquired }),
+    renewSlot: async () => true,
+    releaseSlot: async () => {
+      released++;
+    },
+    run: async () => {
+      reads++;
+      return { configuration: settings };
+    },
+    claim: async (id) => {
+      const job = jobs.find((job) => job._id === id);
+      job.attempts++;
+      return { job, token: id };
+    },
+    retry: async () => {},
+    saveResult: async (id, provider, token, outcome) => {
+      jobs.find((job) => job._id === id).result = outcome;
+    },
+    finish: async (id) => {
+      jobs.find((job) => job._id === id).status = "succeeded";
+    },
+  };
+  const worker = createQuoteWorker({
+    store,
+    updates: {
+      convert: async ({ amount }) => {
+        calls++;
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setImmediate(resolve));
+        active--;
+        return amount === 0 && jobs[0].attempts === 1
+          ? result("Wise", "temporary", true)
+          : result();
+      },
+    },
+  });
+  const message = {
+    runId: "run",
+    provider: "Wise",
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    currency: "EUR",
+  };
+  await assert.rejects(worker(message), /temporary/);
+  assert.equal(jobs.filter((job) => job.status === "succeeded").length, 59);
+  assert.equal(calls, 60);
+  assert.equal(peak, 4);
+  assert.equal(reads, 1);
+  assert.equal(acquired, 4);
+  assert.equal(released, 4);
+  await worker(message);
+  assert.equal(calls, 61);
+  assert.equal(released, 5);
+  await worker(message);
+  assert.equal(acquired, 5);
+});
+
+test("batch leaves requests untouched when its time budget is exhausted", async () => {
+  let clock = 0;
+  const worker = createQuoteWorker({
+    now: () => clock,
+    store: {
+      batchJobs: async () => [{ _id: "job", status: "queued" }],
+      acquireSlot: async () => {
+        clock = 180_001;
+        return { token: "slot" };
+      },
+      releaseSlot: async () => {},
+      claim: async () => assert.fail("Must not consume an attempt"),
+    },
+  });
+  await assert.rejects(
+    worker({ jobIds: ["job"], provider: "Wise" }),
+    /pending requests/,
   );
 });

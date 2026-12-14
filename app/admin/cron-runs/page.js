@@ -29,6 +29,13 @@ export default async function AdminCronRunsPage({ searchParams }) {
     cronRunStore.latest(),
     quoteJobStore.dashboard(filters),
   ]);
+  const batchesByRun = await quoteJobStore.batchStatuses(
+    runs.map((run) => run._id.toString()),
+  );
+  const runsWithBatches = runs.map((run) => ({
+    ...run,
+    batches: batchesByRun.get(run._id.toString()) ?? [],
+  }));
 
   return (
     <>
@@ -41,7 +48,7 @@ export default async function AdminCronRunsPage({ searchParams }) {
       <main className="mx-auto max-w-[1440px] px-4 pb-10 sm:px-6 lg:px-8">
         <AdminSectionNavigation current="cron-runs" />
         <ProviderJobs jobs={jobs} filters={filters} />
-        <CronRunsAnalytics runs={runs} />
+        <CronRunsAnalytics runs={runsWithBatches} />
       </main>
     </>
   );
