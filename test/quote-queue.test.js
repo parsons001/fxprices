@@ -271,8 +271,45 @@ test("batch publishing reports partial failures and reuses stable deduplication 
   assert.equal(sends[0].messages.length, 2);
 });
 
-test("publishing uses batches of at most 100 and continues after a batch fails", async () => {
+test("batch publishing retries only retryable messages with their original keys", async () => {
+  const sends = [];
+  let firstAttempt = true;
+  const dependencies = {
+    store: {
+      pendingJobs: async () => [
+        { _id: "wise", provider: "Wise", context },
+        {
+          _id: "revolut",
+          provider: "Revolut",
+          context: { ...context, senderCountry: "IE" },
+        },
+      ],
+    },
+    publish: async (topic, messages) => {
+      sends.push({ topic, messages });
+      if (firstAttempt) {
+        firstAttempt = false;
+        return [{ status: "failed", retryable: true }, { status: "sent" }];
+      }
+      return messages.map(() => ({ status: "sent" }));
+    },
+  };
+
+  await enqueueQuoteRun("run", "generation", dependencies);
+
+  assert.equal(sends.length, 2);
+  assert.equal(sends[1].topic, JOB_TOPIC);
+  assert.deepEqual(sends[1].messages, [sends[0].messages[0]]);
+  assert.equal(
+    sends[1].messages[0].idempotencyKey,
+    sends[0].messages[0].idempotencyKey,
+  );
+});
+
+test("publishing sends chunks concurrently and continues after a chunk fails", async () => {
   const sizes = [];
+  let active = 0;
+  let maxActive = 0;
   const dependencies = {
     store: {
       pendingJobs: async () =>
@@ -283,8 +320,13 @@ test("publishing uses batches of at most 100 and continues after a batch fails",
         })),
     },
     publish: async (_topic, messages) => {
+      const call = sizes.length;
       sizes.push(messages.length);
-      if (sizes.length === 1) throw new Error("Queue unavailable");
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await Promise.resolve();
+      active--;
+      if (call === 0) throw new Error("Queue unavailable");
       return messages.map(() => ({ status: "sent" }));
     },
   };
@@ -292,7 +334,11 @@ test("publishing uses batches of at most 100 and continues after a batch fails",
     enqueueQuoteRun("run", "generation", dependencies),
     /Queue unavailable/,
   );
-  assert.deepEqual(sizes, [100, 100, 1]);
+  assert.deepEqual(
+    sizes.sort((a, b) => a - b),
+    [1, 100, 100],
+  );
+  assert.equal(maxActive, 3);
 });
 
 test("an empty or completed run makes no queue request", async () => {
@@ -369,7 +415,7 @@ test("one message per country, provider and pair covers all amounts and modes", 
   );
 });
 
-test("country job reuses slots and configuration, isolates failures and skips completed requests on retry", async () => {
+test("country job runs ten lanes, reuses slots and configuration, isolates failures and skips completed requests on retry", async () => {
   const jobs = Array.from({ length: 60 }, (_, i) => ({
     _id: `job-${i}`,
     runId: "run",
@@ -445,15 +491,15 @@ test("country job reuses slots and configuration, isolates failures and skips co
   await assert.rejects(worker(message), /temporary/);
   assert.equal(jobs.filter((job) => job.status === "succeeded").length, 59);
   assert.equal(calls, 60);
-  assert.equal(peak, 4);
+  assert.equal(peak, 10);
   assert.equal(reads, 1);
-  assert.equal(acquired, 4);
-  assert.equal(released, 4);
+  assert.equal(acquired, 10);
+  assert.equal(released, 10);
   await worker(message);
   assert.equal(calls, 61);
-  assert.equal(released, 5);
+  assert.equal(released, 11);
   await worker(message);
-  assert.equal(acquired, 5);
+  assert.equal(acquired, 11);
 });
 
 test("batch leaves requests untouched when its time budget is exhausted", async () => {

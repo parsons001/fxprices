@@ -9,6 +9,14 @@ import {
 } from "../../lib/quotes/cron-run-analytics.js";
 
 const numberFormat = new Intl.NumberFormat("en-GB");
+const queueJobStatusOrder = {
+  running: 0,
+  retrying: 1,
+  queued: 2,
+  failed: 3,
+  partial: 4,
+  succeeded: 5,
+};
 
 function formatDuration(durationMs) {
   if (!Number.isFinite(durationMs)) return "—";
@@ -52,14 +60,6 @@ function ProviderMetrics({ runs, title, showErrors = false }) {
       </section>
     );
   }
-  const errors = metrics.flatMap((metric) =>
-    metric.errorDetails.map(({ run, failure }) => ({
-      provider: metric.provider,
-      run,
-      failure,
-    })),
-  );
-
   return (
     <section>
       <h4 className="text-sm font-medium">{title}</h4>
@@ -101,43 +101,6 @@ function ProviderMetrics({ runs, title, showErrors = false }) {
           </tbody>
         </table>
       </div>
-      {showErrors && errors.length > 0 && (
-        <div className="mt-3">
-          <h5 className="text-xs font-medium text-red-800">
-            Provider errors ({numberFormat.format(errors.length)})
-          </h5>
-          <ul className="mt-1 space-y-2 text-xs">
-            {errors.slice(0, 10).map(({ provider, run, failure }, index) => (
-              <li
-                key={`${provider}-${failure.mode}-${failure.currency}-${failure.amount}-${index}`}
-                className="rounded-md bg-red-50 px-3 py-2 text-red-900"
-              >
-                <span className="font-medium">
-                  {provider} · {failure.senderCountry} · {failure.mode} ·{" "}
-                  {failure.amount} {failure.sourceCurrency} → {failure.currency}
-                  {run.startedAt instanceof Date && (
-                    <>
-                      {" · "}
-                      <LocalizedDate
-                        value={run.startedAt.toISOString()}
-                        options={{ dateStyle: "medium", timeStyle: "short" }}
-                      />
-                    </>
-                  )}
-                  :
-                </span>{" "}
-                {failure.message}
-              </li>
-            ))}
-            {errors.length > 10 && (
-              <li className="text-muted-foreground">
-                Showing 10 of {numberFormat.format(errors.length)} provider
-                errors.
-              </li>
-            )}
-          </ul>
-        </div>
-      )}
     </section>
   );
 }
@@ -177,59 +140,33 @@ function BatchStatus({ status }) {
   );
 }
 
-function BatchTable({ batches, emptyMessage, showRunDate = false }) {
+function BatchTable({ batches, emptyMessage }) {
   if (!batches.length) {
     return <p className="p-4 text-sm text-muted-foreground">{emptyMessage}</p>;
   }
+  const sortedBatches = [...batches].sort(
+    (a, b) =>
+      (queueJobStatusOrder[a.status] ?? Number.MAX_SAFE_INTEGER) -
+      (queueJobStatusOrder[b.status] ?? Number.MAX_SAFE_INTEGER),
+  );
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="bg-muted/40 text-xs text-muted-foreground">
           <tr>
-            {showRunDate && <th className="px-3 py-2 font-medium">Run</th>}
             <th className="px-3 py-2 font-medium">Provider</th>
-            <th className="px-3 py-2 font-medium">Batch</th>
-            <th className="px-3 py-2 font-medium">Jobs</th>
+            <th className="px-3 py-2 font-medium">Queue job</th>
+            <th className="px-3 py-2 font-medium">Provider jobs</th>
             <th className="px-3 py-2 font-medium">Status</th>
+            <th className="px-3 py-2 font-medium">Errors</th>
           </tr>
         </thead>
         <tbody>
-          {batches.map((batch) => (
-            <tr
+          {sortedBatches.map((batch) => (
+            <BatchRow
               key={`${batch.runId ?? ""}-${batch.provider}-${batch.senderCountry}-${batch.sourceCurrency}-${batch.currency}`}
-              className="border-t"
-            >
-              {showRunDate && (
-                <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
-                  <LocalizedDate
-                    value={batch.run?.startedAt?.toISOString?.() ?? null}
-                    options={{ dateStyle: "short", timeStyle: "short" }}
-                  />
-                </td>
-              )}
-              <th scope="row" className="px-3 py-2 font-medium">
-                {batch.provider}
-              </th>
-              <td className="px-3 py-2">
-                {batch.senderCountry ?? "Unknown market"} ·{" "}
-                {batch.sourceCurrency && batch.currency
-                  ? `${batch.sourceCurrency} → ${batch.currency}`
-                  : "Currency pair unavailable"}
-              </td>
-              <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-                {numberFormat.format(batch.completed)} of{" "}
-                {numberFormat.format(batch.total)} finished
-                {batch.failed > 0 && (
-                  <span className="text-muted-foreground">
-                    {" "}
-                    · {numberFormat.format(batch.failed)} failed
-                  </span>
-                )}
-              </td>
-              <td className="px-3 py-2">
-                <BatchStatus status={batch.status} />
-              </td>
-            </tr>
+              batch={batch}
+            />
           ))}
         </tbody>
       </table>
@@ -237,39 +174,111 @@ function BatchTable({ batches, emptyMessage, showRunDate = false }) {
   );
 }
 
-function RunDetails({ run, open = false }) {
+function BatchRow({ batch }) {
+  const errors = (batch.run?.failures ?? []).filter(
+    (failure) =>
+      failure.provider === batch.provider &&
+      failure.senderCountry === batch.senderCountry &&
+      failure.sourceCurrency === batch.sourceCurrency &&
+      failure.currency === batch.currency,
+  );
   return (
-    <details open={open} className="px-5 py-4 sm:px-6">
-      <summary className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <span className="font-medium">
-          <LocalizedDate
-            value={run.startedAt?.toISOString?.() ?? null}
-            options={{ dateStyle: "medium", timeStyle: "short" }}
-          />
-        </span>
-        <span className="flex flex-wrap items-center gap-3 text-muted-foreground">
-          <span>{formatDuration(run.durationMs)}</span>
+    <tr className="border-t">
+      <th scope="row" className="px-3 py-2 font-medium">
+        {batch.provider}
+      </th>
+      <td className="px-3 py-2">
+        {batch.senderCountry ?? "Unknown market"} ·{" "}
+        {batch.sourceCurrency && batch.currency
+          ? `${batch.sourceCurrency} → ${batch.currency}`
+          : "Currency pair unavailable"}
+      </td>
+      <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+        {numberFormat.format(batch.completed)} of{" "}
+        {numberFormat.format(batch.total)} finished
+        {batch.failed > 0 && (
+          <span className="text-muted-foreground">
+            {" "}
+            · {numberFormat.format(batch.failed)} failed
+          </span>
+        )}
+      </td>
+      <td className="px-3 py-2">
+        <BatchStatus status={batch.status} />
+      </td>
+      <td className="px-3 py-2">
+        {errors.length ? (
+          <details className="min-w-48">
+            <summary className="cursor-pointer text-red-800">
+              {numberFormat.format(errors.length)}{" "}
+              {errors.length === 1 ? "error" : "errors"}
+            </summary>
+            <ul className="mt-2 space-y-2 text-xs text-red-900">
+              {errors.map((error, index) => (
+                <li
+                  key={`${error.mode}-${error.amount}-${index}`}
+                  className="rounded-md bg-red-50 px-3 py-2"
+                >
+                  <p className="font-medium">
+                    {error.mode} · {error.amount} {error.sourceCurrency} →{" "}
+                    {error.currency}
+                  </p>
+                  <p className="mt-1 break-words">{error.message}</p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function RunDetails({ run }) {
+  const active =
+    ["queued", "running"].includes(run.status) ||
+    (run.batches ?? []).some((batch) =>
+      ["queued", "running", "retrying"].includes(batch.status),
+    );
+  const quotes = Object.values(run.totals?.quotes ?? {}).reduce(
+    (total, count) => total + count,
+    0,
+  );
+
+  return (
+    <details
+      open={active}
+      className="rounded-lg border bg-card px-4 py-3 sm:px-5"
+    >
+      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+        <span className="flex flex-wrap items-center gap-3">
+          <span className="font-medium">
+            <LocalizedDate
+              value={run.startedAt?.toISOString?.() ?? null}
+              options={{ dateStyle: "medium", timeStyle: "short" }}
+            />
+          </span>
           <RunStatus status={run.status} />
         </span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>{formatDuration(run.durationMs)}</span>
+          {run.progress ? (
+            <span>
+              {numberFormat.format(run.progress.completed)} of{" "}
+              {numberFormat.format(run.progress.total)} jobs
+              {run.progress.pending > 0 &&
+                ` · ${numberFormat.format(run.progress.pending)} pending`}
+            </span>
+          ) : (
+            <span>{numberFormat.format(run.totals?.jobs ?? 0)} jobs</span>
+          )}
+          <span>{numberFormat.format(quotes)} quotes</span>
+          <span>{numberFormat.format(run.totals?.failures ?? 0)} failures</span>
+        </span>
       </summary>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {numberFormat.format(run.totals?.jobs ?? 0)} jobs ·{" "}
-        {numberFormat.format(
-          Object.values(run.totals?.quotes ?? {}).reduce(
-            (total, count) => total + count,
-            0,
-          ),
-        )}{" "}
-        quotes · {numberFormat.format(run.totals?.failures ?? 0)} failures
-      </p>
-      {run.progress && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Provider jobs: {run.progress.completed} of {run.progress.total}{" "}
-          finished · {run.progress.failed} failed · {run.progress.pending}{" "}
-          remaining
-        </p>
-      )}
-      <div className="mt-3 text-sm text-muted-foreground">
+      <div className="mt-4 grid gap-4 border-t pt-4 text-sm text-muted-foreground">
         {run.settings && (
           <p>
             Configuration: {run.settings.pairCount} currency pairs across{" "}
@@ -280,11 +289,14 @@ function RunDetails({ run, open = false }) {
         <ProviderMetrics runs={[run]} title="Provider summary" showErrors />
         {(run.kind === "queued" || run.batches?.length > 0) && (
           <section className="mt-4">
-            <h5 className="text-sm font-medium">Provider batches</h5>
-            <div className="mt-2 rounded-md border">
+            <h5 className="text-sm font-medium">Queue jobs</h5>
+            <div className="mt-2 overflow-hidden rounded-md border">
               <BatchTable
-                batches={run.batches ?? []}
-                emptyMessage="No provider batches have been published for this run."
+                batches={(run.batches ?? []).map((batch) => ({
+                  ...batch,
+                  run,
+                }))}
+                emptyMessage="No queue jobs have been published for this run."
               />
             </div>
           </section>
@@ -298,13 +310,6 @@ export default function CronRunsAnalytics({ runs }) {
   const overview = summarizeCronRuns(runs);
   const chartData = providerRunSeries(runs);
   const lastRun = runs[0];
-  const activeBatches = runs.flatMap((run) =>
-    (run.batches ?? [])
-      .filter((batch) =>
-        ["queued", "running", "retrying"].includes(batch.status),
-      )
-      .map((batch) => ({ ...batch, run })),
-  );
 
   return (
     <div className="mb-8 grid gap-8">
@@ -382,24 +387,6 @@ export default function CronRunsAnalytics({ runs }) {
         </div>
       </section>
 
-      <section className="grid gap-3" aria-labelledby="running-batches-title">
-        <div>
-          <h2 id="running-batches-title" className="text-lg font-semibold">
-            Running batches
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Provider batches that still have queued, running, or retrying jobs.
-          </p>
-        </div>
-        <Card className="overflow-hidden">
-          <BatchTable
-            batches={activeBatches}
-            showRunDate
-            emptyMessage="There are no active provider batches."
-          />
-        </Card>
-      </section>
-
       <section
         className="grid gap-4"
         aria-labelledby="provider-analytics-title"
@@ -413,17 +400,6 @@ export default function CronRunsAnalytics({ runs }) {
           </p>
         </div>
         <ProviderRunDurationChart data={chartData} />
-        <Card className="p-5 sm:p-6">
-          <ProviderMetrics
-            runs={runs.slice(0, 1)}
-            title="Provider request summary — latest run"
-          />
-          <p className="mt-2 text-xs text-muted-foreground">
-            Total request time is the elapsed time from each provider’s first
-            API request starting to its last API request finishing in the latest
-            cron run.
-          </p>
-        </Card>
       </section>
 
       <section
@@ -438,19 +414,18 @@ export default function CronRunsAnalytics({ runs }) {
             Previous runs
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Expand a run for provider timings, outcomes, and errors.
+            Active runs are expanded automatically. Select a run to view its
+            provider timings, queue job statuses, and errors.
           </p>
         </div>
         {runs.length ? (
-          <Card className="overflow-hidden">
-            <ul className="divide-y">
-              {runs.map((run) => (
-                <li key={run._id.toString()}>
-                  <RunDetails run={run} />
-                </li>
-              ))}
-            </ul>
-          </Card>
+          <ul className="grid gap-3">
+            {runs.map((run) => (
+              <li key={run._id.toString()}>
+                <RunDetails run={run} />
+              </li>
+            ))}
+          </ul>
         ) : (
           <Card className="p-5 sm:p-6">
             <p className="text-sm text-muted-foreground">

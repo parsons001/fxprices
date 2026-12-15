@@ -135,12 +135,6 @@ test("provider total time sums every request across all runs", () => {
       totalDurationMs: 1000,
       elapsedDurationMs: null,
       maxDurationMs: 500,
-      errorDetails: [
-        {
-          run: runs[1],
-          failure: { provider: "Wise", message: "Request failed" },
-        },
-      ],
     },
   ]);
 });
