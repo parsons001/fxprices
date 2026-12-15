@@ -139,6 +139,7 @@ test("Same-currency JPY Revolut bank transfer uses zero-decimal fee units", () =
 });
 test("Send uses separate storage, country routing, amount units and provider errors", async (t) => {
   const saved = [];
+  const remitlyAmounts = [];
   t.mock.method(sendStore, "save", async (result) => {
     saved.push(conversionDocument(result));
     return "send-id";
@@ -173,14 +174,45 @@ test("Send uses separate storage, country routing, amount units and provider err
           sourceCurrency: { alpha3: "GBP" },
           targetCurrency: { alpha3: "EUR" },
         },
-        amount: "100",
+        amount: body.variables.input.amount,
         anchor: "SEND",
         purpose: "MARKETING_CALCULATOR",
         explicitCustomerSegment: "STANDARD",
         strictPromo: true,
         payOutMethod: "BANK_DEPOSIT",
       });
-      return Response.json(remitly);
+      remitlyAmounts.push(body.variables.input.amount);
+      const requestedAmount = Number(body.variables.input.amount);
+      const feeAmount = 1;
+      const estimate = remitly.data.remittanceEstimate.selectionEstimate;
+      return Response.json({
+        ...remitly,
+        data: {
+          ...remitly.data,
+          remittanceEstimate: {
+            ...remitly.data.remittanceEstimate,
+            selectionEstimate: {
+              ...estimate,
+              sendAmountBreakdown: {
+                totalSendAmount: {
+                  amount: requestedAmount.toFixed(2),
+                  currency: "GBP",
+                },
+                totalChargeAmount: {
+                  amount: (requestedAmount + feeAmount).toFixed(2),
+                  currency: "GBP",
+                },
+              },
+              receiveAmountBreakdown: {
+                totalReceiveAmount: {
+                  amount: ((requestedAmount - feeAmount) * 1.2).toFixed(2),
+                  currency: "EUR",
+                },
+              },
+            },
+          },
+        },
+      });
     }
     assert.equal(u.searchParams.get("amount"), "10000");
     assert.equal(u.searchParams.get("recipientCountry"), "ES");
@@ -193,6 +225,7 @@ test("Send uses separate storage, country routing, amount units and provider err
     await fetchAndStoreSend(request(), getTestCurrencySettings)
   ).json();
   assert.equal(result.quotes.length, 3);
+  assert.deepEqual(remitlyAmounts, ["100.00", "99.00"]);
   assert.deepEqual(
     result.quotes.find(({ provider }) => provider === "Remitly"),
     {
@@ -200,7 +233,7 @@ test("Send uses separate storage, country routing, amount units and provider err
       rate: 1.2,
       feeGbp: 1,
       sourceAmount: 100,
-      receivedAmount: 118.8,
+      receivedAmount: 117.6,
     },
   );
   assert.equal(result.storage.saved, true);

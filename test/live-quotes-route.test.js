@@ -23,7 +23,7 @@ test("Live quote endpoint returns both quote types without saving them", async (
   });
   const conversionSave = t.mock.method(conversionStore, "save");
   const sendSave = t.mock.method(sendStore, "save");
-  t.mock.method(globalThis, "fetch", async (url) => {
+  t.mock.method(globalThis, "fetch", async (url, options) => {
     const parsed = new URL(url);
     if (parsed.hostname === "wise.com")
       return Response.json([
@@ -48,7 +48,10 @@ test("Live quote endpoint returns both quote types without saving them", async (
           sourceAmount: 100,
         },
       ]);
-    if (parsed.hostname === "api.remitly.com")
+    if (parsed.hostname === "api.remitly.com") {
+      const request = JSON.parse(options.body);
+      const sendAmount = Number(request.variables.input.amount);
+      const feeAmount = 1;
       return Response.json({
         data: {
           remittanceEstimate: {
@@ -60,16 +63,23 @@ test("Live quote endpoint returns both quote types without saving them", async (
                 finalFeeAmount: { amount: 1, currency: "GBP" },
               },
               sendAmountBreakdown: {
-                totalSendAmount: { amount: 100, currency: "GBP" },
-                totalChargeAmount: { amount: 101, currency: "GBP" },
+                totalSendAmount: { amount: sendAmount, currency: "GBP" },
+                totalChargeAmount: {
+                  amount: sendAmount + feeAmount,
+                  currency: "GBP",
+                },
               },
               receiveAmountBreakdown: {
-                totalReceiveAmount: { amount: 118.8, currency: "EUR" },
+                totalReceiveAmount: {
+                  amount: (sendAmount - feeAmount) * 1.2,
+                  currency: "EUR",
+                },
               },
             },
           },
         },
       });
+    }
     if (parsed.pathname.includes("exchange/quote"))
       return Response.json({
         rate: { rate: 1.2, weekend: false },

@@ -161,6 +161,7 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
       }
       if (u.hostname === "api.remitly.com") {
         const request = JSON.parse(options.body);
+        const sendAmount = Number(request.variables.input.amount);
         assert.equal(request.variables.input.corridor.source, "IRL");
         assert.equal(request.variables.input.corridor.target, "GBR");
         assert.equal(
@@ -177,11 +178,17 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
                   finalFeeAmount: { amount: 1, currency: "EUR" },
                 },
                 sendAmountBreakdown: {
-                  totalSendAmount: { amount: 100, currency: "EUR" },
-                  totalChargeAmount: { amount: 101, currency: "EUR" },
+                  totalSendAmount: { amount: sendAmount, currency: "EUR" },
+                  totalChargeAmount: {
+                    amount: sendAmount + 1,
+                    currency: "EUR",
+                  },
                 },
                 receiveAmountBreakdown: {
-                  totalReceiveAmount: { amount: 84.15, currency: "GBP" },
+                  totalReceiveAmount: {
+                    amount: (sendAmount - 1) * 0.85,
+                    currency: "GBP",
+                  },
                 },
               },
             },
