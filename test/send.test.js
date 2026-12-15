@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sendQuotes } from "../lib/providers/wise/send/pricing.js";
 import { sendQuotes as revolutQuotes } from "../lib/providers/revolut/send/pricing.js";
+import { fetchSendData } from "../lib/providers/remitly/send/api.js";
+import { alpha2ToAlpha3, alpha3ToAlpha2 } from "../lib/utils/country-codes.js";
 import { fetchAndStoreSend } from "../lib/quotes/update-send.js";
 import { sendStore } from "../lib/db/send-store.js";
 import { conversionDocument } from "../lib/db/conversion-store.js";
@@ -61,6 +63,43 @@ const remitly = {
     },
   },
 };
+
+test("ISO-2 and ISO-3 country codes map in both directions", () => {
+  assert.equal(alpha2ToAlpha3("ng"), "NGA");
+  assert.equal(alpha3ToAlpha2("nga"), "NG");
+  assert.equal(alpha2ToAlpha3("XOT"), undefined);
+});
+
+test("Remitly requests the Nigeria corridor for NGN sends", async (t) => {
+  let remitlyInput;
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    remitlyInput = JSON.parse(options.body).variables.input;
+    return Response.json({
+      data: {
+        remittanceEstimate: {
+          selectionEstimate: {
+            sendAmountBreakdown: {
+              totalSendAmount: { amount: "100.00", currency: "GBP" },
+              totalChargeAmount: { amount: "100.00", currency: "GBP" },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  await fetchSendData({
+    amount: 100,
+    currency: "NGN",
+    sourceCurrency: "GBP",
+    senderCountry: "GB",
+    recipientCountry: "NG",
+  });
+
+  assert.deepEqual(remitlyInput.corridor, { source: "GBR", target: "NGA" });
+  assert.deepEqual(remitlyInput.cross.targetCurrency, { alpha3: "NGN" });
+});
+
 test("Send selects balance-to-bank and bank route, deducting quoted fees once", () => {
   assert.equal(wiseSendQuotes(wise, "EUR")[0].receivedAmount, 118.8);
   const q = revolutSendQuotes(revolut, "EUR", 100)[0];
@@ -272,7 +311,7 @@ test("Send quote ingestion returns service unavailable when settings fail", asyn
   const response = await fetchAndStoreSend(
     new Request("http://localhost/api/send"),
     async () => {
-      throw new Error("Private Global Config detail");
+      throw new Error("Private quote settings detail");
     },
   );
   assert.equal(response.status, 503);
@@ -282,7 +321,7 @@ test("Send quote ingestion returns service unavailable when settings fail", asyn
   );
 });
 
-test("Send ingestion defaults to an amount from Global Config", async (t) => {
+test("Send ingestion defaults to a configured amount", async (t) => {
   t.mock.method(sendStore, "save", async () => "send-id");
   t.mock.method(globalThis, "fetch", async (url) => {
     const parsed = new URL(url);
@@ -344,8 +383,20 @@ test("Send requests same-currency JPY amounts in whole-yen units", async (t) => 
   const settings = {
     amounts: [10000],
     currencyPairs: {
-      GB: [{ sourceCurrency: "JPY", currency: "JPY" }],
-      IE: [{ sourceCurrency: "JPY", currency: "JPY" }],
+      GB: [
+        {
+          sourceCurrency: "JPY",
+          currency: "JPY",
+          destinationCountry: "JP",
+        },
+      ],
+      IE: [
+        {
+          sourceCurrency: "JPY",
+          currency: "JPY",
+          destinationCountry: "JP",
+        },
+      ],
     },
   };
   const response = await fetchAndStoreSend(

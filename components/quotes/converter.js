@@ -1,5 +1,4 @@
 import SendNotes from "./send-notes";
-import { SEND_COUNTRIES } from "../../lib/config/send-countries";
 import QuoteNotes from "./quote-notes";
 import MarkupChart from "../charts/markup-chart";
 import QuoteTable from "./quote-table";
@@ -123,7 +122,7 @@ function CurrencySection({
             {SENDER_COUNTRIES[senderCountry]?.name} ·{" "}
             {money(pairs[0]?.amount, sourceCurrency)} budget
             {mode === "send"
-              ? ` · Destination: ${SEND_COUNTRIES[currency] ?? currency}`
+              ? ` · Destination: ${pairs[0]?.recipientCountry ?? currency}`
               : ""}
           </p>
         </div>

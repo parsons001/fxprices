@@ -29,7 +29,26 @@ const currencyPairs = parseCurrencyPairs([
   "EUR:PKR",
   "EUR:JPY",
   "EUR:GBP",
-]);
+]).map((pair) => ({
+  ...pair,
+  destinationCountry: {
+    AED: "AE",
+    AUD: "AU",
+    CAD: "CA",
+    EUR: "ES",
+    USD: "US",
+    PLN: "PL",
+    RON: "RO",
+    CHF: "CH",
+    ZAR: "ZA",
+    INR: "IN",
+    PHP: "PH",
+    BDT: "BD",
+    PKR: "PK",
+    JPY: "JP",
+    GBP: "GB",
+  }[pair.currency],
+}));
 
 export async function getTestCurrencySettings() {
   return {

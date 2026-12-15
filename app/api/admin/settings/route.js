@@ -1,7 +1,7 @@
 import { requireAdminUser } from "../../../../lib/auth-session.js";
 import {
   getCurrencySettings,
-  parseGlobalCurrencySettings,
+  parseCurrencySettings,
   saveCurrencySettings,
 } from "../../../../lib/config/currencies.js";
 
@@ -25,7 +25,7 @@ export async function PATCH(request) {
   }
 
   try {
-    parseGlobalCurrencySettings(values);
+    parseCurrencySettings(values);
   } catch (error) {
     return Response.json({ error: error.message }, { status: 400 });
   }

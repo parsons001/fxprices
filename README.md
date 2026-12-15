@@ -4,14 +4,14 @@ A Next.js app displaying the latest MongoDB snapshot for each currency and GBP a
 
 ## Run
 
-Quote settings are stored in MongoDB and managed from **Admin → Quote settings**. Convert and international payments have independent currency-pair configurations. On first startup, the app imports the existing `FX_CURRENCY_PAIRS`, `FX_SEND_CURRENCY_PAIRS`, `FX_AMOUNTS`, and `FX_QUOTE_EXCLUSIONS` values from Vercel Global Config into MongoDB. Existing shared pairs are copied into both configurations, and old Send-only pairs are added to the international-payments list. After this one-time import, quote settings are read from MongoDB and can be changed in the admin tab; Vercel Global Config is no longer used as the live settings store. Keep the existing Global Config values available for the first deployment after this update so the import can complete.
+Quote settings are stored in MongoDB and managed from **Admin → Quote settings**. Convert and international payments have independent currency-pair configurations. The application reads quote settings from the `app_settings` collection in MongoDB; if the settings document is missing, it reports an error instead of falling back to an external configuration store.
 
 ```sh
 npm install
 npm run dev
 ```
 
-For production, run `npm run build` followed by `npm start`. Do not expose `GLOBAL_CONFIG` to client-side code.
+For production, run `npm run build` followed by `npm start`.
 
 ## Authentication
 
@@ -106,7 +106,7 @@ The bearer-protected `/api/cron/update-quotes` queues updates for both Convert a
 
 Send uses Wise `gateway/v1/price` with `BALANCE` funding and `BANK_TRANSFER` payout. Revolut uses `api/remittance/routes`, selecting `BANK` and the API's plan fees. Remitly uses the public `graphql-public` endpoint's `MarketingCalculatorEstimate` operation for its bank-deposit estimate; it is available only in Send. Source amounts use major source-currency units. Revolut received amounts deduct the API total fee from the source-currency budget before applying the quoted rate. No conversion-plan fee estimates are reused for transfers.
 
-Recipient countries are explicit in `lib/config/send-countries.js`: EUR→ES, AED→AE, AUD→AU, CAD→CA, USD→US, PLN→PL, RON→RO, CHF→CH, ZAR→ZA, INR→IN, PHP→PH, BDT→BD, PKR→PK, JPY→JP, NGN→NG. The country is shown on Send. Unsupported currency/country mappings return an error instead of using an unrelated route. Intermediary-bank fees are not included in the comparison.
+Each International payments currency pair stores its destination country as an ISO-2 code. Remitly converts ISO-2 and ISO-3 codes using the ISO 3166 country dataset; a new currency can be paired with any valid destination country without adding a provider-specific mapping. The country is shown on Send. Intermediary-bank fees are not included in the comparison.
 
 ## Sending country
 

@@ -58,7 +58,7 @@ test("invalid exclusion rules fail configuration validation", () => {
     [{ ...context, typo: true }],
     [{ ...context, senderCountry: "GB" }],
   ]) {
-    assert.throws(() => parseQuoteExclusions(value), /FX_QUOTE_EXCLUSIONS/);
+    assert.throws(() => parseQuoteExclusions(value), /quoteExclusions/);
   }
 });
 
@@ -94,7 +94,15 @@ test("excluded Revolut send makes no request or error while Wise still runs", as
         { ...context, provider: "Remitly" },
       ]),
       amounts: [100],
-      currencyPairs: { GB: [{ sourceCurrency: "JPY", currency: "JPY" }] },
+      currencyPairs: {
+        GB: [
+          {
+            sourceCurrency: "JPY",
+            currency: "JPY",
+            destinationCountry: "JP",
+          },
+        ],
+      },
     },
   });
   assert.equal(urls.length, 1);

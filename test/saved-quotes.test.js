@@ -13,7 +13,7 @@ const GET = createSavedQuotesHandler(conversionStore, getTestCurrencySettings);
 
 test("Saved quote API returns service unavailable when settings fail", async () => {
   const handler = createSavedQuotesHandler(conversionStore, async () => {
-    throw new Error("Private Global Config detail");
+    throw new Error("Private quote settings detail");
   });
   const response = await handler(new Request("http://localhost/api/convert"));
   assert.equal(response.status, 503);

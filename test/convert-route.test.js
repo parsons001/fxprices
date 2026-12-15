@@ -69,7 +69,7 @@ test("Conversion metadata and validation remain compatible", async () => {
 
 test("Metadata and quote ingestion return service unavailable when settings fail", async () => {
   const unavailable = async () => {
-    throw new Error("Private Global Config detail");
+    throw new Error("Private quote settings detail");
   };
   const metadata = await quoteMetadata(undefined, unavailable);
   assert.equal(metadata.status, 503);
@@ -89,7 +89,7 @@ test("Metadata and quote ingestion return service unavailable when settings fail
   );
 });
 
-test("Conversion ingestion defaults to an amount from Global Config", async (t) => {
+test("Conversion ingestion defaults to a configured amount", async (t) => {
   t.mock.method(conversionStore, "save", async () => "snapshot-id");
   t.mock.method(globalThis, "fetch", async (url) => {
     const parsed = new URL(url);

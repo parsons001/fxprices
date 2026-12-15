@@ -28,8 +28,16 @@ const settings = {
   },
   internationalPaymentsCurrencyPairs: {
     GB: [
-      { sourceCurrency: "GBP", currency: "EUR" },
-      { sourceCurrency: "GBP", currency: "NGN" },
+      {
+        sourceCurrency: "GBP",
+        currency: "EUR",
+        destinationCountry: "ES",
+      },
+      {
+        sourceCurrency: "GBP",
+        currency: "NGN",
+        destinationCountry: "NG",
+      },
     ],
   },
 };

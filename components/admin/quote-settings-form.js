@@ -128,7 +128,13 @@ function settingsForm(settings) {
   };
 }
 
-function PairOverview({ title, pairs, onAdd, onRemove }) {
+function PairOverview({
+  title,
+  pairs,
+  onAdd,
+  onRemove,
+  showDestinationCountry = false,
+}) {
   return (
     <div>
       <h3 className="text-sm font-semibold">
@@ -141,12 +147,13 @@ function PairOverview({ title, pairs, onAdd, onRemove }) {
         <ul className="mt-3 flex flex-wrap gap-2">
           {pairs.map((pair, index) => (
             <li
-              key={`${pair.sourceCurrency}:${pair.currency}`}
+              key={`${pair.sourceCurrency}:${pair.currency}:${pair.destinationCountry ?? ""}`}
               className="inline-flex items-center gap-1 rounded-full border bg-muted/30 py-1 pl-3 pr-1 text-sm"
             >
               <span>
                 {pair.sourceCurrency} <span aria-hidden="true">→</span>{" "}
                 {pair.currency}
+                {showDestinationCountry && ` · ${pair.destinationCountry}`}
               </span>
               <ConfirmDeleteButton
                 label={`Remove ${pair.sourceCurrency} to ${pair.currency}`}
@@ -197,16 +204,22 @@ function CountryPairCard({
   const [addingTo, setAddingTo] = useState(null);
   const [sourceCurrency, setSourceCurrency] = useState("");
   const [currency, setCurrency] = useState("");
+  const [destinationCountry, setDestinationCountry] = useState("");
   const [error, setError] = useState("");
   function addPair(event) {
     event.preventDefault();
     const source = sourceCurrency.trim().toUpperCase();
     const target = currency.trim().toUpperCase();
+    const destination = destinationCountry.trim().toUpperCase();
     const pairs = addingTo === "convert" ? convertPairs : paymentsPairs;
     if (!CURRENCY_CODE.test(source) || !CURRENCY_CODE.test(target)) {
       setError(
         "Enter both currencies as three-letter codes, such as GBP and NGN.",
       );
+      return;
+    }
+    if (addingTo === "payments" && !/^[A-Z]{2}$/.test(destination)) {
+      setError("Enter the destination country as a two-letter ISO code.");
       return;
     }
     if (
@@ -223,10 +236,15 @@ function CountryPairCard({
         : "internationalPaymentsCurrencyPairs";
     onChange(group, country, [
       ...pairs,
-      { sourceCurrency: source, currency: target },
+      {
+        sourceCurrency: source,
+        currency: target,
+        ...(addingTo === "payments" ? { destinationCountry: destination } : {}),
+      },
     ]);
     setSourceCurrency("");
     setCurrency("");
+    setDestinationCountry("");
     setError("");
     setAddingTo(null);
   }
@@ -260,6 +278,7 @@ function CountryPairCard({
         <PairOverview
           title="International payments"
           pairs={paymentsPairs}
+          showDestinationCountry
           onAdd={() => {
             setAddingTo("payments");
             setError("");
@@ -314,6 +333,21 @@ function CountryPairCard({
                     className="h-10 w-28 rounded-md border bg-background px-3 text-sm uppercase text-foreground"
                   />
                 </label>
+                {addingTo === "payments" && (
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Destination country (ISO-2)
+                    <input
+                      value={destinationCountry}
+                      onChange={(event) =>
+                        setDestinationCountry(event.target.value)
+                      }
+                      placeholder="NG"
+                      maxLength={2}
+                      autoCapitalize="characters"
+                      className="h-10 w-20 rounded-md border bg-background px-3 text-sm uppercase text-foreground"
+                    />
+                  </label>
+                )}
               </div>
               {error && (
                 <p role="alert" className="text-sm text-red-700">
@@ -729,7 +763,7 @@ export default function QuoteSettingsForm({ settings }) {
     setSaving(true);
     setSaveError("");
     const values = {
-      FX_CONVERT_CURRENCY_PAIRS: Object.fromEntries(
+      convertCurrencyPairs: Object.fromEntries(
         Object.entries(snapshot.convertCurrencyPairs).map(
           ([country, pairs]) => [
             country,
@@ -739,18 +773,20 @@ export default function QuoteSettingsForm({ settings }) {
           ],
         ),
       ),
-      FX_INTERNATIONAL_PAYMENTS_CURRENCY_PAIRS: Object.fromEntries(
+      internationalPaymentsCurrencyPairs: Object.fromEntries(
         Object.entries(snapshot.internationalPaymentsCurrencyPairs).map(
           ([country, pairs]) => [
             country,
-            pairs.map(
-              ({ sourceCurrency, currency }) => `${sourceCurrency}:${currency}`,
-            ),
+            pairs.map(({ sourceCurrency, currency, destinationCountry }) => ({
+              sourceCurrency,
+              currency,
+              destinationCountry,
+            })),
           ],
         ),
       ),
-      FX_AMOUNTS: snapshot.amounts,
-      FX_QUOTE_EXCLUSIONS: snapshot.quoteExclusions,
+      amounts: snapshot.amounts,
+      quoteExclusions: snapshot.quoteExclusions,
     };
 
     try {
