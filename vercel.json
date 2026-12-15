@@ -6,7 +6,7 @@
         {
           "type": "queue/v2beta",
           "topic": "quote-refresh-provider",
-          "maxConcurrency": 25
+          "maxConcurrency": 50
         }
       ]
     }
