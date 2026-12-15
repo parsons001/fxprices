@@ -4,7 +4,7 @@ const sections = [
   { id: "users", label: "Users", href: "/admin" },
   {
     id: "cron-runs",
-    label: "Provider Update Analytics",
+    label: "Provider updates",
     href: "/admin/cron-runs",
   },
 ];

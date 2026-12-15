@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import FilterControls from "./filter-controls";
 import Converter from "./converter";
 import { Card } from "../ui/card";
@@ -25,16 +25,18 @@ export default function QuoteContent({
   currencyPairsByCountry,
   selectedCurrency,
   selectedAmount,
+  selectedProviders: initialSelectedProviders,
+  sharedSelectedProviders: initialSharedProviders,
   conversionFeesUnavailable,
   mode,
   snapshots,
   selectedDays,
 }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const searchParamsKey = searchParams.toString();
   const requestId = useRef(0);
   const metadataRequestId = useRef(0);
+  const preferenceSaveQueue = useRef(Promise.resolve());
+  const preferenceSaveVersion = useRef(0);
   const defaultProviders =
     mode === "send"
       ? DEFAULT_SEND_SELECTED_PROVIDERS
@@ -47,11 +49,11 @@ export default function QuoteContent({
   const [selectedAmountValue, setSelectedAmountValue] =
     useState(selectedAmount);
   const [selectedDaysValue, setSelectedDaysValue] = useState(selectedDays);
-  const [selectedProviders, setSelectedProviders] = useState(() =>
-    resolveSelectedProviders(
-      { providers: searchParams.getAll("providers") },
-      mode,
-    ),
+  const [selectedProviders, setSelectedProviders] = useState(
+    initialSelectedProviders,
+  );
+  const [sharedProviders, setSharedProviders] = useState(
+    initialSharedProviders,
   );
   const [availableCurrencies, setAvailableCurrencies] = useState(currencies);
   const [availableSourceCurrencies, setAvailableSourceCurrencies] =
@@ -62,7 +64,10 @@ export default function QuoteContent({
     conversionFeesUnavailable,
   );
   const [loadError, setLoadError] = useState("");
+  const [preferenceError, setPreferenceError] = useState("");
   const [quoteDataUnavailable, setQuoteDataUnavailable] = useState(false);
+  const initialProvidersKey = initialSelectedProviders.join(",");
+  const initialSharedProvidersKey = initialSharedProviders.join(",");
 
   useEffect(() => {
     setSelectedCountry(senderCountry);
@@ -87,14 +92,13 @@ export default function QuoteContent({
 
   useEffect(() => {
     setSelectedProviders(
-      resolveSelectedProviders(
-        {
-          providers: new URLSearchParams(searchParamsKey).getAll("providers"),
-        },
-        mode,
-      ),
+      resolveSelectedProviders({ providers: initialProvidersKey }, mode),
     );
-  }, [searchParamsKey]);
+  }, [initialProvidersKey, mode]);
+
+  useEffect(() => {
+    setSharedProviders(initialSharedProvidersKey.split(","));
+  }, [initialSharedProvidersKey]);
 
   function updateUrl(params) {
     window.history.replaceState(
@@ -102,6 +106,43 @@ export default function QuoteContent({
       "",
       `${pathname}${params.toString() ? `?${params}` : ""}`,
     );
+  }
+
+  function savePreferences(preferences) {
+    const version = ++preferenceSaveVersion.current;
+    preferenceSaveQueue.current = preferenceSaveQueue.current
+      .catch(() => {})
+      .then(async () => {
+        const response = await fetch("/api/quote-preferences", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(preferences),
+          keepalive: true,
+        });
+        if (!response.ok) {
+          const result = await response.json();
+          throw new Error(result.error ?? "Preferences could not be saved.");
+        }
+        if (preferenceSaveVersion.current === version) setPreferenceError("");
+      })
+      .catch((error) => {
+        if (preferenceSaveVersion.current === version) {
+          setPreferenceError(
+            error.message || "Your quote preferences could not be saved.",
+          );
+        }
+      });
+  }
+
+  function providersForPreferences(providers) {
+    return mode === "convert"
+      ? [
+          ...new Set([
+            ...providers,
+            ...sharedProviders.filter((p) => p === "Remitly"),
+          ]),
+        ]
+      : providers;
   }
 
   async function loadQuotes(params) {
@@ -241,12 +282,22 @@ export default function QuoteContent({
     next.set("days", String(daysValue));
     if (next.toString() === currentQuery) return;
     updateUrl(next);
+    savePreferences({
+      senderCountry: country,
+      sourceCurrency,
+      currency: targetCurrency,
+      amount: Number(amountValue),
+      days: daysValue,
+      providers: providersForPreferences(selectedProviders),
+    });
     loadQuotes(next);
   }
 
   function updateProviders(providers) {
     if (!providers.length) return;
     setSelectedProviders(providers);
+    const preferenceProviders = providersForPreferences(providers);
+    setSharedProviders(preferenceProviders);
     const currentQuery = window.location.search.slice(1);
     const next = new URLSearchParams(currentQuery);
     if (providers.length === defaultProviders.length) {
@@ -256,6 +307,14 @@ export default function QuoteContent({
     }
     if (next.toString() === currentQuery) return;
     updateUrl(next);
+    savePreferences({
+      senderCountry: selectedCountry,
+      sourceCurrency: selectedSourceCurrency,
+      currency: selectedTargetCurrency,
+      amount: Number(selectedAmountValue),
+      days: selectedDaysValue,
+      providers: preferenceProviders,
+    });
   }
 
   return (
@@ -290,6 +349,14 @@ export default function QuoteContent({
           className="mt-6 bg-red-50 px-5 py-4 text-sm text-red-950"
         >
           {loadError}
+        </Card>
+      )}
+      {preferenceError && (
+        <Card
+          role="alert"
+          className="mt-6 bg-amber-50 px-5 py-4 text-sm text-amber-950"
+        >
+          {preferenceError}
         </Card>
       )}
       <Converter

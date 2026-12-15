@@ -142,6 +142,20 @@ test("Remitly is selectable only for send quotes", () => {
     resolveSelectedProviders({ providers: "Remitly" }, "convert"),
     DEFAULT_SELECTED_PROVIDERS,
   );
+  assert.deepEqual(
+    resolveQuoteFilters(
+      { senderCountry: "GB", providers: "Remitly" },
+      {
+        amounts: [100],
+        currencyPairs: {
+          GB: parseCurrencyPairs(["GBP:EUR"]),
+          IE: parseCurrencyPairs(["EUR:GBP"]),
+        },
+      },
+      "send",
+    ).selectedProviders,
+    ["Remitly"],
+  );
 });
 
 test("Send fee enrichment matches the nearest historical conversion and preserves missing comparisons", () => {
@@ -183,4 +197,20 @@ test("Send fee enrichment matches the nearest historical conversion and preserve
     )[0].quotes[0].additionalFeeGbp,
     null,
   );
+});
+
+test("Remitly international payment fee uses its displayed fee", () => {
+  const [result] = attachConversionFees(
+    [
+      {
+        currency: "EUR",
+        amount: 100,
+        fetchedAt: "2026-09-25T00:00:01Z",
+        quotes: [{ provider: "Remitly", feeGbp: 2.45 }],
+      },
+    ],
+    [],
+  );
+  assert.equal(result.quotes[0].additionalFeeGbp, 2.45);
+  assert.equal(result.quotes[0].convertFeeDate, null);
 });

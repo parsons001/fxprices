@@ -19,7 +19,6 @@ export default async function AdminPage() {
         projection: {
           name: 1,
           email: 1,
-          emailVerified: 1,
           role: 1,
           banned: 1,
           createdAt: 1,
@@ -29,6 +28,19 @@ export default async function AdminPage() {
     .sort({ createdAt: -1 })
     .limit(100)
     .toArray();
+  const lastActiveSessions = await database
+    .collection("session")
+    .aggregate([
+      { $match: { userId: { $in: users.map((user) => user._id) } } },
+      { $group: { _id: "$userId", lastActive: { $max: "$updatedAt" } } },
+    ])
+    .toArray();
+  const lastActiveByUser = new Map(
+    lastActiveSessions.map(({ _id, lastActive }) => [
+      _id.toString(),
+      lastActive,
+    ]),
+  );
 
   return (
     <>
@@ -46,9 +58,10 @@ export default async function AdminPage() {
             name: user.name ?? "",
             email: user.email,
             role: roleForUser(user),
-            emailVerified: Boolean(user.emailVerified),
             banned: Boolean(user.banned),
             createdAt: user.createdAt?.toISOString() ?? null,
+            lastActive:
+              lastActiveByUser.get(user._id.toString())?.toISOString() ?? null,
           }))}
         />
       </main>

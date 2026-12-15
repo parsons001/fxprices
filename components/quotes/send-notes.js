@@ -10,8 +10,8 @@ export default function SendNotes() {
       are not used. Markup includes fees and uses the saved Wise mid-market
       benchmark. The International payment fee is the nonnegative difference
       between a Send fee and the nearest matching Convert fee from the same
-      time. Subscription costs and any additional intermediary-bank fees are
-      excluded.
+      time; for Remitly, it is the displayed Remitly fee. Subscription costs and
+      any additional intermediary-bank fees are excluded.
     </p>
   );
 }

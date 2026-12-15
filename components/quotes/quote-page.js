@@ -17,10 +17,24 @@ export default async function QuotePage({
       value.forEach((entry) => query.append(key, entry));
     else if (value !== undefined) query.set(key, value);
   }
-  await requireSignedInUser(
+  const session = await requireSignedInUser(
     `/${mode}${query.size ? `?${query.toString()}` : ""}`,
   );
   const settings = await getCurrencySettings();
+  const saved = session.user.quotePreferences ?? {};
+  const filterParams = {
+    ...params,
+    senderCountry: params.senderCountry ?? saved.senderCountry,
+    sourceCurrency: params.sourceCurrency ?? saved.sourceCurrency,
+    currency: params.currency ?? saved.currency,
+    gbpAmount:
+      params.gbpAmount ??
+      (saved.amount === undefined ? undefined : String(saved.amount)),
+    days:
+      params.days ??
+      (saved.days === undefined ? undefined : String(saved.days)),
+    providers: params.providers ?? saved.providers,
+  };
   const {
     senderCountry,
     sourceCurrency,
@@ -29,7 +43,11 @@ export default async function QuotePage({
     selectedCurrency,
     selectedAmount,
     selectedDays,
-  } = resolveQuoteFilters(params, settings);
+    selectedProviders,
+  } = resolveQuoteFilters(filterParams, settings, mode);
+  const sharedSelectedProviders = filterParams.providers
+    ? resolveQuoteFilters(filterParams, settings, "send").selectedProviders
+    : selectedProviders;
   let snapshots = [];
   let conversionFeesUnavailable = false;
   const store = mode === "send" ? sendStore : conversionStore;
@@ -68,6 +86,8 @@ export default async function QuotePage({
       currencyPairsByCountry={settings.currencyPairs}
       selectedCurrency={selectedCurrency}
       selectedAmount={selectedAmount}
+      selectedProviders={selectedProviders}
+      sharedSelectedProviders={sharedSelectedProviders}
       conversionFeesUnavailable={conversionFeesUnavailable}
       mode={mode}
       snapshots={snapshots}

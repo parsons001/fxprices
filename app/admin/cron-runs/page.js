@@ -6,7 +6,7 @@ import PageHeading from "../../../components/layout/page-heading.js";
 import RefreshActiveRuns from "../../../components/admin/refresh-active-runs.js";
 import { quoteJobStore } from "../../../lib/db/quote-job-store.js";
 
-export const metadata = { title: "Provider Update Analytics" };
+export const metadata = { title: "Provider updates" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminCronRunsPage() {

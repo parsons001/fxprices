@@ -162,9 +162,11 @@ function PairRows({
               <span
                 className="block text-xs text-muted-foreground"
                 title={
-                  row.convertFeeDate
-                    ? `Send fee minus nearest saved Convert fee (${formatDate(row.convertFeeDate, { dateStyle: "medium", timeStyle: "short" })})${row.convertFeeEstimated ? "; estimated Convert fee" : ""}`
-                    : "Nearby matching Convert fee unavailable"
+                  row.provider === "Remitly"
+                    ? "Remitly's displayed fee is the international payment fee"
+                    : row.convertFeeDate
+                      ? `Send fee minus nearest saved Convert fee (${formatDate(row.convertFeeDate, { dateStyle: "medium", timeStyle: "short" })})${row.convertFeeEstimated ? "; estimated Convert fee" : ""}`
+                      : "Nearby matching Convert fee unavailable"
                 }
               >
                 International payment fee: {row.additionalFeeGbp > 0 ? "+" : ""}

@@ -105,13 +105,13 @@ export default function AdminUsersTable({ users, currentUserId }) {
                 Subscriber type
               </th>
               <th scope="col" className="px-5 py-3 font-medium">
-                Email status
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
                 Account status
               </th>
               <th scope="col" className="px-5 py-3 font-medium">
                 Joined
+              </th>
+              <th scope="col" className="px-5 py-3 font-medium">
+                Last active
               </th>
               <th scope="col" className="px-5 py-3 font-medium">
                 Actions
@@ -141,15 +141,18 @@ export default function AdminUsersTable({ users, currentUserId }) {
                   </td>
                   <td className="px-5 py-3.5">{formatRoleLabel(user.role)}</td>
                   <td className="px-5 py-3.5">
-                    {user.emailVerified ? "Verified" : "Unverified"}
-                  </td>
-                  <td className="px-5 py-3.5">
                     {user.banned ? "Suspended" : "Active"}
                   </td>
                   <td className="whitespace-nowrap px-5 py-3.5 text-muted-foreground">
                     <LocalizedDate
                       value={user.createdAt}
                       options={{ dateStyle: "medium" }}
+                    />
+                  </td>
+                  <td className="whitespace-nowrap px-5 py-3.5 text-muted-foreground">
+                    <LocalizedDate
+                      value={user.lastActive}
+                      options={{ dateStyle: "medium", timeStyle: "short" }}
                     />
                   </td>
                   <td className="whitespace-nowrap px-5 py-3.5">
@@ -165,7 +168,7 @@ export default function AdminUsersTable({ users, currentUserId }) {
                         const rect =
                           event.currentTarget.getBoundingClientRect();
                         const menuWidth = 240;
-                        const menuHeight = 240;
+                        const menuHeight = 280;
                         const left = Math.max(
                           8,
                           Math.min(
@@ -260,6 +263,16 @@ export default function AdminUsersTable({ users, currentUserId }) {
                               )}
                             </label>
                             <div className="border-t pt-1">
+                              <Button
+                                as={Link}
+                                href={`/admin/users/${encodeURIComponent(user.id)}`}
+                                variant="ghost"
+                                size="menu"
+                                className="rounded-md"
+                                onClick={() => setOpenMenu(null)}
+                              >
+                                Manage user
+                              </Button>
                               <Button
                                 type="button"
                                 disabled={isSelf || isPending}

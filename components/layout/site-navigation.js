@@ -16,7 +16,9 @@ import { USER_ROLES } from "../../lib/user-roles";
 
 export default function SiteNavigation() {
   const pathname = usePathname();
-  const country = useSearchParams().get("senderCountry") ?? "GB";
+  const searchParams = useSearchParams();
+  const country = searchParams.get("senderCountry") ?? "GB";
+  const currentQuery = searchParams.toString();
   const { data: session } = authClient.useSession();
   const isAdmin = session?.user?.role === USER_ROLES.ADMIN;
   const authPage = [
@@ -72,17 +74,27 @@ export default function SiteNavigation() {
               label: "Overview",
               Icon: ChartNoAxesCombined,
             },
-            { href: "/convert", label: "Convert", Icon: ArrowLeftRight },
-            { href: "/send", label: "Send", Icon: Send },
+            {
+              href: "/convert",
+              label: "Multi Currency Accounts",
+              Icon: ArrowLeftRight,
+            },
+            {
+              href: "/send",
+              label: "International Payments",
+              Icon: Send,
+            },
             ...(isAdmin
               ? [{ href: "/admin", label: "Admin", Icon: Shield }]
               : []),
           ].map(({ href, label, Icon }) => {
             const active = pathname.startsWith(href);
+            const quotePage = href === "/convert" || href === "/send";
+            const query = quotePage ? currentQuery : `senderCountry=${country}`;
             return (
               <Link
                 key={href}
-                href={`${href}?senderCountry=${country}`}
+                href={`${href}${query ? `?${query}` : ""}`}
                 prefetch={false}
                 aria-current={active ? "page" : undefined}
                 className={`flex flex-1 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 lg:w-full lg:flex-none ${active ? "bg-sidebar-selected text-sidebar-accent-foreground" : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}`}
