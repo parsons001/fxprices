@@ -92,9 +92,9 @@ export default function FilterControls({
         </SelectField>
         <SelectField
           label="Amount"
-          name="gbpAmount"
+          name="amount"
           value={String(amount)}
-          onValueChange={(value) => onFilterChange("gbpAmount", value)}
+          onValueChange={(value) => onFilterChange("amount", value)}
         >
           {amounts.map((value) => (
             <SelectItem key={value} value={String(value)}>

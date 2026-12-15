@@ -6,9 +6,22 @@ let dataPoints = 100;
 let latestPipeline;
 let queuedDataPoints = 0;
 const latestFilters = [];
+let latestFindFilter;
+let recentSnapshots = [];
 const db = {
   collection(name) {
     return {
+      find(filter) {
+        latestFindFilter = filter;
+        return {
+          sort() {
+            return this;
+          },
+          async toArray() {
+            return recentSnapshots;
+          },
+        };
+      },
       async findOne(filter, options) {
         if (name === "quote_metrics") return { dataPoints };
         latestFilters.push(filter);
@@ -51,7 +64,7 @@ test("cached all-time count does not initialize by scanning snapshots", async (t
   assert.equal(await store.cachedAllTimeDataPoints(), 125);
 });
 
-test("latest snapshot markets use indexed point lookups", async (t) => {
+test("latest snapshot markets fall back to indexed point lookups", async (t) => {
   const previousUri = process.env.MONGODB_URI;
   process.env.MONGODB_URI = "mongodb://unused";
   t.after(() => {
@@ -68,24 +81,61 @@ test("latest snapshot markets use indexed point lookups", async (t) => {
     }),
     [],
   );
-  assert.equal(latestFilters.length, 6);
+  assert.equal(latestFilters.length, 4);
   assert.deepEqual(latestFilters[0], {
-    $and: [
-      {
-        $or: [
-          { senderCountry: "GB", sourceCurrency: "GBP" },
-          { senderCountry: "GB", sourceCurrency: { $exists: false } },
-          { senderCountry: { $exists: false }, sourceCurrency: "GBP" },
-        ],
-      },
-      { currency: "EUR", amount: 100 },
-      { provider: { $exists: false } },
-    ],
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    currency: "EUR",
+    amount: 100,
+    provider: "Wise",
   });
+  assert.deepEqual(latestFindFilter.senderCountry, "GB");
+  assert.deepEqual(latestFindFilter.sourceCurrency, "GBP");
+  assert.deepEqual(latestFindFilter.currency, { $in: ["EUR", "USD"] });
+  assert.deepEqual(latestFindFilter.amount, { $in: [100, 500] });
   assert.equal(latestPipeline, undefined);
 });
 
-test("latest snapshot lookup uses indexable GB/GBP match branches", async (t) => {
+test("latest snapshot lookup batches recent provider results without per-market queries", async (t) => {
+  const previousUri = process.env.MONGODB_URI;
+  process.env.MONGODB_URI = "mongodb://unused";
+  t.after(() => {
+    if (previousUri === undefined) delete process.env.MONGODB_URI;
+    else process.env.MONGODB_URI = previousUri;
+    recentSnapshots = [];
+  });
+  const fetchedAt = new Date();
+  recentSnapshots = ["Wise", "Revolut"].map((provider) => ({
+    _id: provider,
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    currency: "EUR",
+    amount: 100,
+    provider,
+    fetchedAt,
+    quotes: [
+      {
+        provider,
+        rate: 1.2,
+        sourceAmount: 100,
+        receivedAmount: provider === "Wise" ? 120 : 119,
+      },
+    ],
+    errors: [],
+  }));
+  const store = createQuoteStore("indexed_recent_test");
+  const [snapshot] = await store.latest({
+    markets: [{ currency: "EUR", amount: 100 }],
+  });
+  assert.deepEqual(
+    snapshot.quotes.map((quote) => quote.provider),
+    ["Wise", "Revolut"],
+  );
+  assert.equal(snapshot.currency, "EUR");
+  assert.equal(latestFilters.length, 4);
+});
+
+test("latest snapshot lookup uses exact GB/GBP match", async (t) => {
   const previousUri = process.env.MONGODB_URI;
   process.env.MONGODB_URI = "mongodb://unused";
   t.after(() => {
@@ -102,15 +152,12 @@ test("latest snapshot lookup uses indexable GB/GBP match branches", async (t) =>
     _id: -1,
   });
   assert.deepEqual(latestPipeline[0].$match, {
-    $or: [
-      { senderCountry: "GB", sourceCurrency: "GBP" },
-      { senderCountry: "GB", sourceCurrency: { $exists: false } },
-      { senderCountry: { $exists: false }, sourceCurrency: "GBP" },
-    ],
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
   });
 });
 
-test("all-time count includes queue run totals without changing the legacy counter", async (t) => {
+test("all-time count adds queue run totals to the baseline counter", async (t) => {
   const previous = process.env.MONGODB_URI;
   process.env.MONGODB_URI = "mongodb://unused";
   t.after(() => {

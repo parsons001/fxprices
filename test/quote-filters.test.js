@@ -34,7 +34,7 @@ test("shared page filters preserve country defaults and reject invalid selection
     {
       senderCountry: "IE",
       currency: "usd",
-      gbpAmount: "500",
+      amount: "500",
       days: "7",
       providers: "Revolut",
     },
@@ -84,7 +84,7 @@ test("shared page filters preserve country defaults and reject invalid selection
     {
       senderCountry: "ES",
       currency: "INVALID",
-      gbpAmount: "-1",
+      amount: "-1",
       days: "999",
     },
     settings,

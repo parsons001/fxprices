@@ -246,7 +246,7 @@ for (const stage of [
     assert.equal(
       collections.quote_metrics[0].dataPoints,
       100,
-      "Legacy counter is not incremented by queue jobs",
+      "Baseline snapshot count is not incremented by queue jobs",
     );
   });
 }

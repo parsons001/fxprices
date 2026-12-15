@@ -27,8 +27,8 @@ export default async function QuotePage({
     senderCountry: params.senderCountry ?? saved.senderCountry,
     sourceCurrency: params.sourceCurrency ?? saved.sourceCurrency,
     currency: params.currency ?? saved.currency,
-    gbpAmount:
-      params.gbpAmount ??
+    amount:
+      params.amount ??
       (saved.amount === undefined ? undefined : String(saved.amount)),
     days:
       params.days ??

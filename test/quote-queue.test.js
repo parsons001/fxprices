@@ -75,7 +75,7 @@ function fixture(outcome = result()) {
     claim: true,
   };
   const store = {
-    job: async () => job,
+    batchJobs: async () => [job],
     run: async () => ({ configuration: settings }),
     markRunning: async () => {},
     acquireSlot: async () => (state.slot ? { token: "slot" } : null),
@@ -114,7 +114,7 @@ function fixture(outcome = result()) {
     state,
     store,
     worker,
-    message: { jobId: job._id, provider: "Wise" },
+    message: { jobIds: [job._id], provider: "Wise" },
   };
 }
 
@@ -535,5 +535,13 @@ test("batch leaves requests untouched when its time budget is exhausted", async 
   await assert.rejects(
     worker({ jobIds: ["job"], provider: "Wise" }),
     /pending requests/,
+  );
+});
+
+test("worker rejects pre-provider job messages", async () => {
+  const worker = createQuoteWorker({ store: {} });
+  await assert.rejects(
+    worker({ jobId: "old-job", provider: "Wise" }),
+    /Invalid quote job message/,
   );
 });

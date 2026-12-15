@@ -69,17 +69,41 @@ test("a provider is visible immediately even if Wise has not completed", () => {
   assert.equal(view.quotes[0].markupPct, null);
 });
 
-test("independent results coexist with legacy multi-provider snapshots", () => {
-  const legacy = snapshot("legacy", "Wise", 0);
-  delete legacy.provider;
-  legacy.quotes.push(...snapshot("unused", "Revolut", 0).quotes);
-  const view = providerSnapshotViews([
-    legacy,
-    snapshot("new", "Revolut", 1),
-  ])[0];
-  assert.equal(view.quotes.length, 2);
-  assert.equal(view.providerFetchedAt.Revolut, "2026-12-14T12:01:00.000Z");
-  assert.equal(view.providerFetchedAt.Wise, "2026-12-14T12:00:00.000Z");
+test("migrated provider snapshots sharing a group remain together in history", () => {
+  const grouped = snapshot("grouped", "Wise", 0);
+  delete grouped.runId;
+  const view = providerSnapshotViews(
+    [
+      {
+        ...grouped,
+        _id: "grouped-wise",
+        snapshotGroupId: "grouped",
+        provider: "Wise",
+      },
+      {
+        ...grouped,
+        _id: "grouped-revolut",
+        snapshotGroupId: "grouped",
+        provider: "Revolut",
+        quotes: [
+          {
+            provider: "Revolut",
+            rate: 1.2,
+            sourceAmount: 100,
+            receivedAmount: 119,
+            feeGbp: 1,
+          },
+        ],
+      },
+    ],
+    { history: true },
+  );
+  assert.equal(view.length, 1);
+  assert.deepEqual(
+    view[0].quotes.map((quote) => quote.provider),
+    ["Wise", "Revolut"],
+  );
+  assert.equal("snapshotGroupId" in view[0], false);
 });
 
 test("history keeps separate runs and nearest views respect distance before recency", () => {

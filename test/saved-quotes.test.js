@@ -40,7 +40,7 @@ test("Public route only reads saved snapshots and filters them", async (t) => {
     ];
   });
   const response = await GET(
-    new Request("http://localhost/api/convert?currency=EUR&gbpAmount=100"),
+    new Request("http://localhost/api/convert?currency=EUR&amount=100"),
   );
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json()).snapshots, [
@@ -64,7 +64,7 @@ test("Saved quote API can return the selected range of history", async (t) => {
   });
   const response = await GET(
     new Request(
-      "http://localhost/api/convert?currency=EUR&gbpAmount=500&days=7&senderCountry=GB&sourceCurrency=GBP",
+      "http://localhost/api/convert?currency=EUR&amount=500&days=7&senderCountry=GB&sourceCurrency=GBP",
     ),
   );
   assert.equal(response.status, 200);

@@ -220,7 +220,7 @@ test("Send uses separate storage, country routing, amount units and provider err
     return Response.json(revolut);
   });
   const request = () =>
-    new Request("http://localhost/api/send?currency=EUR&gbpAmount=100");
+    new Request("http://localhost/api/send?currency=EUR&amount=100");
   const result = await (
     await fetchAndStoreSend(request(), getTestCurrencySettings)
   ).json();
@@ -350,7 +350,7 @@ test("Send requests same-currency JPY amounts in whole-yen units", async (t) => 
   };
   const response = await fetchAndStoreSend(
     new Request(
-      "http://localhost/api/send?currency=JPY&sourceCurrency=JPY&gbpAmount=10000",
+      "http://localhost/api/send?currency=JPY&sourceCurrency=JPY&amount=10000",
     ),
     async () => settings,
   );

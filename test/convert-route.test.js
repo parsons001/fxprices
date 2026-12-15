@@ -147,7 +147,7 @@ test("Route preserves fixed-budget calculations and partial provider failures", 
     });
   });
   const request = () =>
-    new Request("http://localhost/api/convert?gbpAmount=50000&currency=EUR");
+    new Request("http://localhost/api/convert?amount=50000&currency=EUR");
   const settings = await getTestCurrencySettings();
   const settingsProvider = async () => ({ ...settings, amounts: [50000] });
   const data = await (

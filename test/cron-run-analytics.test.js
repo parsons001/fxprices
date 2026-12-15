@@ -44,7 +44,7 @@ test("hourly provider update ETA counts up to the next hour", () => {
   assert.throws(() => minutesUntilNextHourlyUpdate(Number.NaN));
 });
 
-test("provider run series leaves legacy elapsed timings unknown and preserves chronology", () => {
+test("provider run series leaves unavailable elapsed timings unknown and preserves chronology", () => {
   const runs = [
     {
       startedAt: new Date("2026-11-15T10:00:00.000Z"),
@@ -159,7 +159,7 @@ test("concurrent request totals remain distinct from a 33-second elapsed run", (
   assert.equal(point.Revolut, 30000);
 });
 
-test("provider elapsed totals sum run spans and do not substitute legacy request sums", () => {
+test("provider elapsed totals sum run spans and do not substitute request totals", () => {
   const provider = {
     provider: "Wise",
     requests: 2,

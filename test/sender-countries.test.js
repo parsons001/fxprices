@@ -5,7 +5,6 @@ import { fetchAndStoreSend } from "../lib/quotes/update-send.js";
 import {
   conversionStore,
   conversionDocument,
-  countryMatch,
 } from "../lib/db/conversion-store.js";
 import { sendStore } from "../lib/db/send-store.js";
 import { parseCurrencyPairs } from "../lib/config/currency-pairs.js";
@@ -114,9 +113,7 @@ test("Source currency can differ from profile country for Convert and Send", asy
   assert.equal(savedSend[0].sourceCurrency, "EUR");
 });
 
-test("Country storage separates EUR markets while retaining legacy UK snapshots", () => {
-  assert.deepEqual(countryMatch("IE"), { senderCountry: "IE" });
-  assert.equal(countryMatch("GB").$or[1].sourceCurrency, "GBP");
+test("Country storage requires explicit sender country and source amount", () => {
   const doc = conversionDocument({
     senderCountry: "IE",
     sourceCurrency: "EUR",
@@ -126,7 +123,7 @@ test("Country storage separates EUR markets while retaining legacy UK snapshots"
     quotes: [
       {
         provider: "Revolut",
-        costGbp: 100,
+        sourceAmount: 100,
         receivedAmount: 84,
       },
     ],
@@ -135,7 +132,6 @@ test("Country storage separates EUR markets while retaining legacy UK snapshots"
   assert.equal(doc.senderCountry, "IE");
   assert.equal(doc.sourceCurrency, "EUR");
   assert.equal(doc.quotes[0].sourceAmount, 100);
-  assert.equal("costGbp" in doc.quotes[0], false);
 });
 test("Ireland requests EUR quotes with correct account country and EUR paid-plan estimates", async (t) => {
   t.mock.method(conversionStore, "save", async () => "id");

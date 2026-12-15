@@ -231,7 +231,7 @@ export default function QuoteContent({
     } else if (name === "currency") {
       targetCurrency = value;
       setSelectedTargetCurrency(value);
-    } else if (name === "gbpAmount") {
+    } else if (name === "amount") {
       amountValue = value;
       setSelectedAmountValue(amountValue);
     } else if (name === "days") {
@@ -278,7 +278,7 @@ export default function QuoteContent({
     next.set("senderCountry", country);
     next.set("sourceCurrency", sourceCurrency);
     next.set("currency", targetCurrency);
-    next.set("gbpAmount", amountValue);
+    next.set("amount", amountValue);
     next.set("days", String(daysValue));
     if (next.toString() === currentQuery) return;
     updateUrl(next);
