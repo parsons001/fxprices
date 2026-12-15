@@ -77,6 +77,7 @@ function fixture(outcome = result()) {
   const store = {
     job: async () => job,
     run: async () => ({ configuration: settings }),
+    markRunning: async () => {},
     acquireSlot: async () => (state.slot ? { token: "slot" } : null),
     releaseSlot: async () => {
       state.released++;
@@ -426,10 +427,13 @@ test("country message uses one provider slot, reuses configuration, isolates fai
   }));
   let acquired = 0,
     released = 0,
+    markedRunning = 0,
+    renewed = 0,
     reads = 0,
     active = 0,
     peak = 0,
-    calls = 0;
+    calls = 0,
+    clock = 0;
   const store = {
     countryJobs: async (
       runId,
@@ -444,8 +448,14 @@ test("country message uses one provider slot, reuses configuration, isolates fai
       );
       return jobs;
     },
+    markRunning: async () => {
+      markedRunning++;
+    },
     acquireSlot: async () => ({ token: ++acquired }),
-    renewSlot: async () => true,
+    renewSlot: async () => {
+      renewed++;
+      return true;
+    },
     releaseSlot: async () => {
       released++;
     },
@@ -467,10 +477,12 @@ test("country message uses one provider slot, reuses configuration, isolates fai
     },
   };
   const worker = createQuoteWorker({
+    now: () => clock,
     store,
     updates: {
       convert: async ({ amount }) => {
         calls++;
+        clock += 1000;
         active++;
         peak = Math.max(peak, active);
         await new Promise((resolve) => setImmediate(resolve));
@@ -493,10 +505,14 @@ test("country message uses one provider slot, reuses configuration, isolates fai
   assert.equal(calls, 60);
   assert.equal(peak, 1);
   assert.equal(reads, 1);
+  assert.equal(markedRunning, 1);
   assert.equal(acquired, 1);
+  assert.equal(renewed, 1);
   assert.equal(released, 1);
   await worker(message);
   assert.equal(calls, 61);
+  assert.equal(markedRunning, 2);
+  assert.equal(renewed, 1);
   assert.equal(released, 2);
   await worker(message);
   assert.equal(acquired, 2);
