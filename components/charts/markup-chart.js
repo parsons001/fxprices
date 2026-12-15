@@ -95,7 +95,9 @@ export default function MarkupChart({
     );
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${mode}-${senderCountry}-${sourceCurrency}-${currency}-${amount}-${days}d.csv`;
+    const pageName =
+      mode === "send" ? "international-payments" : "multi-currency-accounts";
+    link.download = `${pageName}-${senderCountry}-${sourceCurrency}-${currency}-${amount}-${days}d.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();

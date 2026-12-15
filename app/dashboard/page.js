@@ -182,7 +182,7 @@ export default async function DashboardPage({ searchParams = {} }) {
             sourceCurrency={sourceCurrency}
           />
           <MarketSection
-            title="Transfer rates"
+            title="International payments rates"
             description={`Best provider by amount received for a ${money(Number(selectedAmount), sourceCurrency)} amount.`}
             snapshots={sendMarkets}
             previousSnapshots={previousSendSnapshots}
@@ -309,7 +309,8 @@ function bestDashboardQuote(snapshot) {
   return snapshot.quotes
     .filter(
       (quote) =>
-        isDashboardQuote(quote) && Number.isFinite(quote.receivedAmount),
+        (quote.provider !== "Revolut" || quote.planId === "STANDARD") &&
+        Number.isFinite(quote.receivedAmount),
     )
     .sort((a, b) => b.receivedAmount - a.receivedAmount)[0];
 }
@@ -343,12 +344,5 @@ function ReceivedTrend({ current, previous, currency }) {
         {label} compared with the closest quote from about one hour ago
       </span>
     </span>
-  );
-}
-
-function isDashboardQuote(quote) {
-  return (
-    quote.provider === "Wise" ||
-    (quote.provider === "Revolut" && quote.planId === "STANDARD")
   );
 }

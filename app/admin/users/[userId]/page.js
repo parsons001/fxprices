@@ -5,6 +5,7 @@ import { requireAdminUser } from "../../../../lib/auth-session.js";
 import { getDatabase } from "../../../../lib/db/mongodb.js";
 import { describeSessionDevice } from "../../../../lib/session-device.js";
 import { roleLabelForUser } from "../../../../lib/user-roles.js";
+import { quoteFilterOptions } from "../../../../lib/quotes/provider-filters.js";
 import LocalizedDate from "../../../../components/layout/localized-date.js";
 import PageHeading from "../../../../components/layout/page-heading.js";
 import { Button } from "../../../../components/ui/button.js";
@@ -64,6 +65,10 @@ export default async function AdminUserDetailsPage({ params }) {
       .toArray(),
   ]);
   const isSuspended = Boolean(user.banned);
+  const quotePreferences = user.quotePreferences;
+  const providerLabels = new Map(
+    quoteFilterOptions("send").map(({ value, label }) => [value, label]),
+  );
 
   return (
     <>
@@ -133,6 +138,62 @@ export default async function AdminUserDetailsPage({ params }) {
               </div>
             )}
           </dl>
+        </Card>
+
+        <Card as="section" className="p-5 sm:p-6">
+          <h2 className="font-semibold">Quote preferences</h2>
+          {quotePreferences ? (
+            <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <dt className="text-muted-foreground">Sender country</dt>
+                <dd className="mt-1 font-medium">
+                  {quotePreferences.senderCountry}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Source currency</dt>
+                <dd className="mt-1 font-medium">
+                  {quotePreferences.sourceCurrency}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Target currency</dt>
+                <dd className="mt-1 font-medium">
+                  {quotePreferences.currency}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Amount</dt>
+                <dd className="mt-1 font-medium">
+                  {quotePreferences.amount} {quotePreferences.sourceCurrency}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">History range</dt>
+                <dd className="mt-1 font-medium">
+                  {quotePreferences.days} days
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Providers</dt>
+                <dd className="mt-1 font-medium">
+                  {Array.isArray(quotePreferences.providers) &&
+                  quotePreferences.providers.length
+                    ? quotePreferences.providers
+                        .map(
+                          (provider) =>
+                            providerLabels.get(provider) ?? provider,
+                        )
+                        .join(", ")
+                    : "None"}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">
+              The user has not saved any quote preferences.
+            </p>
+          )}
         </Card>
 
         <Card as="section" className="p-5 sm:p-6">
