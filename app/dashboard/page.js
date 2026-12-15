@@ -13,6 +13,7 @@ import { conversionStore } from "../../lib/db/conversion-store.js";
 import { sendStore } from "../../lib/db/send-store.js";
 import { getCurrencySettings } from "../../lib/config/currencies.js";
 import { senderConfig } from "../../lib/config/sender-countries.js";
+import { currencyPairsForCountry } from "../../lib/config/currency-pairs.js";
 import { resolveQuoteFilters } from "../../lib/quotes/quote-filters.js";
 import { attachConversionFees } from "../../lib/quotes/additional-fees.js";
 import { formatRate, money, quoteLabel } from "../../lib/utils/format.js";
@@ -28,12 +29,16 @@ export const metadata = { title: "Market overview" };
 // Cache quotes and comparisons together. Authentication remains outside the
 // shared cache.
 const getOverviewData = unstable_cache(
-  async (senderCountry, sourceCurrency, markets) => {
+  async (senderCountry, sourceCurrency, markets, sendMarkets) => {
     const target = new Date(Date.now() - 60 * 60 * 1000);
     return Promise.all([
       Promise.all([
         conversionStore.latest({ senderCountry, sourceCurrency, markets }),
-        sendStore.latest({ senderCountry, sourceCurrency, markets }),
+        sendStore.latest({
+          senderCountry,
+          sourceCurrency,
+          markets: sendMarkets,
+        }),
       ]),
       Promise.all([
         conversionStore.nearestSnapshot({
@@ -45,7 +50,7 @@ const getOverviewData = unstable_cache(
       ]),
     ]);
   },
-  ["dashboard-overview-30-minutes-v1"],
+  ["dashboard-overview-30-minutes-v3"],
   { revalidate: 1800 },
 );
 
@@ -66,7 +71,16 @@ export default async function DashboardPage({ searchParams = {} }) {
     params,
     settings,
   );
-  const markets = settings.currencyPairs[senderCountry]
+  const markets = settings.convertCurrencyPairs[senderCountry]
+    .filter((pair) => pair.sourceCurrency === sourceCurrency)
+    .flatMap(({ currency }) =>
+      settings.amounts.map((amount) => ({ currency, amount })),
+    );
+  const sendMarketOptions = currencyPairsForCountry(
+    settings,
+    senderCountry,
+    "send",
+  )
     .filter((pair) => pair.sourceCurrency === sourceCurrency)
     .flatMap(({ currency }) =>
       settings.amounts.map((amount) => ({ currency, amount })),
@@ -74,7 +88,12 @@ export default async function DashboardPage({ searchParams = {} }) {
   const [
     [conversionSnapshots, sendSnapshots],
     [previousConversionSnapshots, previousSendSnapshots],
-  ] = await getOverviewData(senderCountry, sourceCurrency, markets);
+  ] = await getOverviewData(
+    senderCountry,
+    sourceCurrency,
+    markets,
+    sendMarketOptions,
+  );
   const [conversionAllTimeDataPoints, sendAllTimeDataPoints] =
     await Promise.all([
       conversionStore.cachedAllTimeDataPoints(),

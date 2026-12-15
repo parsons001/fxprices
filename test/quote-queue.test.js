@@ -23,7 +23,15 @@ const context = {
 };
 const settings = {
   amounts: [100],
-  currencyPairs: { GB: [{ sourceCurrency: "GBP", currency: "EUR" }] },
+  convertCurrencyPairs: {
+    GB: [{ sourceCurrency: "GBP", currency: "EUR" }],
+  },
+  internationalPaymentsCurrencyPairs: {
+    GB: [
+      { sourceCurrency: "GBP", currency: "EUR" },
+      { sourceCurrency: "GBP", currency: "NGN" },
+    ],
+  },
 };
 
 function result(provider = "Wise", error, retryable = false) {
@@ -122,7 +130,16 @@ test("job planning excludes only matching providers and skips wholly excluded ma
   const jobs = buildQuoteJobs(["GB"], settings);
   assert.deepEqual(
     jobs.map((job) => job.provider),
-    ["Wise", "Revolut", "Wise", "Revolut", "Remitly"],
+    [
+      "Wise",
+      "Revolut",
+      "Wise",
+      "Revolut",
+      "Remitly",
+      "Wise",
+      "Revolut",
+      "Remitly",
+    ],
   );
   const excluded = {
     ...settings,
@@ -133,7 +150,7 @@ test("job planning excludes only matching providers and skips wholly excluded ma
   };
   assert.deepEqual(
     buildQuoteJobs(["GB"], excluded).map((job) => job.provider),
-    ["Remitly"],
+    ["Remitly", "Wise", "Revolut", "Remitly"],
   );
 });
 

@@ -87,6 +87,36 @@ test("Saved quote API rejects unsupported history ranges", async () => {
   assert.equal(response.status, 400);
 });
 
+test("Send saved quote API accepts configured send-only currency pairs", async (t) => {
+  let latestOptions;
+  t.mock.method(conversionStore, "latest", async (options) => {
+    latestOptions = options;
+    return [];
+  });
+  const settingsProvider = async () => ({
+    ...(await getTestCurrencySettings()),
+    internationalPaymentsCurrencyPairs: {
+      GB: [
+        { sourceCurrency: "GBP", currency: "EUR" },
+        { sourceCurrency: "GBP", currency: "NGN" },
+      ],
+      IE: [],
+    },
+  });
+  const sendHandler = createSavedQuotesHandler(
+    conversionStore,
+    settingsProvider,
+    "send",
+  );
+  const response = await sendHandler(
+    new Request(
+      "http://localhost/api/send?currency=NGN&amount=100&sourceCurrency=GBP",
+    ),
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(latestOptions.markets, [{ currency: "NGN", amount: 100 }]);
+});
+
 test("Saved snapshots are normalized for incomplete data", () => {
   const normalized = normalizeSnapshots([
     {

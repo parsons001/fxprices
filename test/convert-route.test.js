@@ -40,6 +40,26 @@ test("Conversion metadata and validation remain compatible", async () => {
   ).json();
   assert.deepEqual(profileSpecificMeta.sourceCurrencies, ["EUR"]);
   assert.deepEqual(profileSpecificMeta.currencies, ["EUR"]);
+  const sendMetadata = await quoteMetadata(
+    new Request(
+      "http://localhost/api/send/meta?senderCountry=GB&sourceCurrency=GBP",
+    ),
+    async () => ({
+      amounts: [100],
+      currencyPairs: {
+        GB: [{ sourceCurrency: "GBP", currency: "EUR" }],
+        IE: [{ sourceCurrency: "EUR", currency: "GBP" }],
+      },
+      sendCurrencyPairs: {
+        GB: [{ sourceCurrency: "GBP", currency: "NGN" }],
+        IE: [],
+      },
+    }),
+    "send",
+  );
+  const sendMeta = await sendMetadata.json();
+  assert.ok(sendMeta.currencies.includes("NGN"));
+  assert.ok(!meta.currencies.includes("NGN"));
   const response = await fetchAndStoreConversion(
     new Request("http://localhost/api/convert?currency=INVALID"),
     getTestCurrencySettings,

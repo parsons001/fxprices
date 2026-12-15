@@ -3,6 +3,7 @@ import { resolveQuoteFilters } from "../../lib/quotes/quote-filters.js";
 import { conversionStore } from "../../lib/db/conversion-store.js";
 import { sendStore } from "../../lib/db/send-store.js";
 import { getCurrencySettings } from "../../lib/config/currencies.js";
+import { currencyPairsForCountry } from "../../lib/config/currency-pairs.js";
 import { requireSignedInUser } from "../../lib/auth-session.js";
 import QuoteContent from "./quote-content";
 
@@ -83,7 +84,12 @@ export default async function QuotePage({
       senderCountry={senderCountry}
       sourceCurrency={sourceCurrency}
       sourceCurrencies={sourceCurrencies}
-      currencyPairsByCountry={settings.currencyPairs}
+      currencyPairsByCountry={Object.fromEntries(
+        Object.keys(settings.convertCurrencyPairs).map((country) => [
+          country,
+          currencyPairsForCountry(settings, country, mode),
+        ]),
+      )}
       selectedCurrency={selectedCurrency}
       selectedAmount={selectedAmount}
       selectedProviders={selectedProviders}

@@ -30,6 +30,18 @@ test("shared page filters preserve country defaults and reject invalid selection
   assert.equal(uk.selectedCurrency, "EUR");
   assert.equal(uk.sourceCurrency, "GBP");
   assert.deepEqual(uk.selectedProviders, DEFAULT_SELECTED_PROVIDERS);
+  const sendSettings = {
+    ...settings,
+    internationalPaymentsCurrencyPairs: {
+      GB: [{ sourceCurrency: "GBP", currency: "NGN" }],
+      IE: [],
+    },
+  };
+  assert.ok(!resolveQuoteFilters({}, sendSettings).currencies.includes("NGN"));
+  const sendNg = resolveQuoteFilters({ currency: "NGN" }, sendSettings, "send");
+  assert.equal(sendNg.selectedCurrency, "NGN");
+  assert.ok(sendNg.currencies.includes("NGN"));
+  assert.ok(!sendNg.currencies.includes("EUR"));
   const ireland = resolveQuoteFilters(
     {
       senderCountry: "IE",

@@ -4,14 +4,14 @@ A Next.js app displaying the latest MongoDB snapshot for each currency and GBP a
 
 ## Run
 
-Currency and amount settings require Vercel Global Config. The SDK reads the server-side `GLOBAL_CONFIG` connection string by default, and falls back to `EDGE_CONFIG` if `GLOBAL_CONFIG` is not set. Set `FX_CURRENCY_PAIRS` to an object keyed by profile country, with each value an array of source/target pairs (for example `{"GB":["GBP:AED","GBP:EUR"],"IE":["EUR:GBP","EUR:USD"]}`). Configure a separate list for every supported profile country (`GB` and `IE`). Identical pairs such as `EUR:EUR` are allowed; the app requests them from providers like other pairs, so provider fees or availability still apply. Set `FX_AMOUNTS` to an array of positive numbers (for example `[100, 500, 1000]`). The app derives available currencies from the pairs configured for the selected profile country and reports an error if the connection or either key is missing or invalid. Neither setting has an environment-variable or file fallback.
+Quote settings are stored in MongoDB and managed from **Admin → Quote settings**. Convert and international payments have independent currency-pair configurations. On first startup, the app imports the existing `FX_CURRENCY_PAIRS`, `FX_SEND_CURRENCY_PAIRS`, `FX_AMOUNTS`, and `FX_QUOTE_EXCLUSIONS` values from Vercel Global Config into MongoDB. Existing shared pairs are copied into both configurations, and old Send-only pairs are added to the international-payments list. After this one-time import, quote settings are read from MongoDB and can be changed in the admin tab; Vercel Global Config is no longer used as the live settings store. Keep the existing Global Config values available for the first deployment after this update so the import can complete.
 
 ```sh
 npm install
 npm run dev
 ```
 
-For production, run `npm run build` followed by `npm start`. Configure the same environment variables on your deployment; do not expose `GLOBAL_CONFIG` to client-side code.
+For production, run `npm run build` followed by `npm start`. Do not expose `GLOBAL_CONFIG` to client-side code.
 
 ## Authentication
 
@@ -106,7 +106,7 @@ The bearer-protected `/api/cron/update-quotes` queues updates for both Convert a
 
 Send uses Wise `gateway/v1/price` with `BALANCE` funding and `BANK_TRANSFER` payout. Revolut uses `api/remittance/routes`, selecting `BANK` and the API's plan fees. Remitly uses the public `graphql-public` endpoint's `MarketingCalculatorEstimate` operation for its bank-deposit estimate; it is available only in Send. Source amounts use major source-currency units. Revolut received amounts deduct the API total fee from the source-currency budget before applying the quoted rate. No conversion-plan fee estimates are reused for transfers.
 
-Recipient countries are explicit in `lib/config/send-countries.js`: EUR→ES, AED→AE, AUD→AU, CAD→CA, USD→US, PLN→PL, RON→RO, CHF→CH, ZAR→ZA, INR→IN, PHP→PH, BDT→BD, PKR→PK, JPY→JP. The country is shown on Send. Unsupported currency/country mappings return an error instead of using an unrelated route. Intermediary-bank fees are not included in the comparison.
+Recipient countries are explicit in `lib/config/send-countries.js`: EUR→ES, AED→AE, AUD→AU, CAD→CA, USD→US, PLN→PL, RON→RO, CHF→CH, ZAR→ZA, INR→IN, PHP→PH, BDT→BD, PKR→PK, JPY→JP, NGN→NG. The country is shown on Send. Unsupported currency/country mappings return an error instead of using an unrelated route. Intermediary-bank fees are not included in the comparison.
 
 ## Sending country
 
@@ -166,7 +166,7 @@ For background execution, follow `app/api/cron/update-quotes/route.js` → `lib/
 
 ### Quote exclusions
 
-Optional Global Config key `FX_QUOTE_EXCLUSIONS` excludes exact provider requests before fetching. Each entry must specify all four fields:
+Provider exclusions are managed in **Admin → Quote settings** and exclude exact provider requests before fetching. Each rule specifies all four fields:
 
 ```json
 [
@@ -179,4 +179,4 @@ Optional Global Config key `FX_QUOTE_EXCLUSIONS` excludes exact provider request
 ]
 ```
 
-When the key is absent, exclusions default to `[]` (all requests enabled). There are no built-in exclusions. The rule above is an example; only explicitly configured rules are applied. Providers are `Wise`, `Revolut` and `Remitly`; Remitly rules apply to Send only. Other provider rules apply wherever that provider is available. Rules apply to all sender countries. Other amounts and pairs continue running. Excluded requests produce no provider errors or timing entries. Cron jobs excluded for every applicable provider are not scheduled.
+An empty list enables all requests. There are no built-in exclusions. Providers are `Wise`, `Revolut` and `Remitly`; Remitly rules apply to Send only. Other provider rules apply wherever that provider is available. Rules apply to all sender countries. Other amounts and pairs continue running. Excluded requests produce no provider errors or timing entries. Cron jobs excluded for every applicable provider are not scheduled.

@@ -7,6 +7,11 @@ const sections = [
     label: "Provider updates",
     href: "/admin/cron-runs",
   },
+  {
+    id: "settings",
+    label: "Provider settings",
+    href: "/admin/settings",
+  },
 ];
 
 export default function AdminSectionNavigation({ current }) {

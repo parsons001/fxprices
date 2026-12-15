@@ -3,4 +3,4 @@ import { createSavedQuotesHandler } from "../../../lib/api/saved-quotes-handler.
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const GET = createSavedQuotesHandler(sendStore);
+export const GET = createSavedQuotesHandler(sendStore, undefined, "send");

@@ -3,7 +3,10 @@ import { requireSignedInUser } from "../../../lib/auth-session.js";
 import { getDatabase } from "../../../lib/db/mongodb.js";
 import { getCurrencySettings } from "../../../lib/config/currencies.js";
 import { SENDER_COUNTRIES } from "../../../lib/config/sender-countries.js";
-import { isCurrencyPairSupported } from "../../../lib/config/currency-pairs.js";
+import {
+  currencyPairsForCountry,
+  isCurrencyPairSupported,
+} from "../../../lib/config/currency-pairs.js";
 import { RANGE_OPTIONS } from "../../../lib/charts/chart-history.js";
 import { quoteFilterOptions } from "../../../lib/quotes/provider-filters.js";
 
@@ -26,7 +29,7 @@ export async function PATCH(request) {
     !isCurrencyPairSupported(
       sourceCurrency,
       currency,
-      settings.currencyPairs[senderCountry] ?? [],
+      currencyPairsForCountry(settings, senderCountry, "send") ?? [],
     ) ||
     !settings.amounts.includes(Number(amount)) ||
     !RANGE_OPTIONS.includes(Number(days)) ||
