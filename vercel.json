@@ -5,7 +5,8 @@
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",
-          "topic": "quote-refresh-provider"
+          "topic": "quote-refresh-provider",
+          "maxConcurrency": 25
         }
       ]
     }

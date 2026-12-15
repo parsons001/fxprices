@@ -415,7 +415,7 @@ test("one message per country, provider and pair covers all amounts and modes", 
   );
 });
 
-test("country job runs ten lanes, reuses slots and configuration, isolates failures and skips completed requests on retry", async () => {
+test("country message uses one provider slot, reuses configuration, isolates failures and skips completed requests on retry", async () => {
   const jobs = Array.from({ length: 60 }, (_, i) => ({
     _id: `job-${i}`,
     runId: "run",
@@ -491,15 +491,15 @@ test("country job runs ten lanes, reuses slots and configuration, isolates failu
   await assert.rejects(worker(message), /temporary/);
   assert.equal(jobs.filter((job) => job.status === "succeeded").length, 59);
   assert.equal(calls, 60);
-  assert.equal(peak, 10);
+  assert.equal(peak, 1);
   assert.equal(reads, 1);
-  assert.equal(acquired, 10);
-  assert.equal(released, 10);
+  assert.equal(acquired, 1);
+  assert.equal(released, 1);
   await worker(message);
   assert.equal(calls, 61);
-  assert.equal(released, 11);
+  assert.equal(released, 2);
   await worker(message);
-  assert.equal(acquired, 11);
+  assert.equal(acquired, 2);
 });
 
 test("batch leaves requests untouched when its time budget is exhausted", async () => {
