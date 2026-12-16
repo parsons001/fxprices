@@ -181,14 +181,25 @@ test("Route preserves fixed-budget calculations and partial provider failures", 
   assert.equal(standard.weekendFeeGbp, 112);
   assert.equal(standard.weekend, true);
   assert.equal(standard.usedAllowanceGbp, null);
-  assert.equal(formatPct(markupFor(standard, 1.2)), "-0.4700%");
+  assert.equal(
+    formatPct(
+      markupFor(
+        saved[0].quotes.find((q) => q.plan === "STANDARD"),
+        1.2,
+      ),
+    ),
+    "-0.4700%",
+  );
   assert.equal(trueCost(1, 50000), 500);
   assert.equal(trueCost(-1, 50000), 500);
   assert.equal(trueCost(null, 100), null);
   assert.equal(data.quotes.length, 6);
   assert.equal(data.storage.saved, true);
   assert.equal(
-    saved[0].quotes.find((q) => q.planId === "STANDARD").markupPct.toFixed(2),
+    markupFor(
+      saved[0].quotes.find((q) => q.plan === "STANDARD"),
+      1.2,
+    ).toFixed(2),
     "-0.47",
   );
   assert.ok(saved[0].fetchedAt instanceof Date);
@@ -198,7 +209,7 @@ test("Route preserves fixed-budget calculations and partial provider failures", 
   ).json();
   assert.equal(partial.quotes.length, 5);
   assert.equal(saved[1].midMarketRate, null);
-  assert.equal(saved[1].quotes[0].markupPct, null);
+  assert.equal(markupFor(saved[1].quotes[0], saved[1].midMarketRate), null);
   t.mock.method(conversionStore, "save", async () => {
     throw new Error("private connection details");
   });

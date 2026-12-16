@@ -9,10 +9,13 @@ export default function SendNotes() {
       using its total charge until the selected budget includes its fee. Revolut
       transfer and exchange fees come from the remittance API for each plan;
       conversion-plan estimates are not used. Markup includes fees and uses the
-      saved Wise mid-market benchmark. The International payment fee is the
-      nonnegative difference between a Send fee and the nearest matching Convert
-      fee from the same time; for Remitly, it is the displayed Remitly fee.
-      Subscription costs and any additional intermediary-bank fees are excluded.
+      saved Wise mid-market benchmark. Wise's quoted variable fee is its
+      conversion fee, and its flat fee is its international payment fee.
+      Revolut's quoted FX fee is its conversion fee, and its transfer fee is its
+      international payment fee. For same-currency Revolut quotes, the quoted FX
+      fee is excluded from the total. Remitly's displayed fee is its
+      international payment fee. Subscription costs and any additional
+      intermediary-bank fees are excluded.
     </p>
   );
 }

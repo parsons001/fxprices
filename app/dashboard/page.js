@@ -11,11 +11,15 @@ import {
 } from "lucide-react";
 import { conversionStore } from "../../lib/db/conversion-store.js";
 import { sendStore } from "../../lib/db/send-store.js";
+import { cronRunStore } from "../../lib/db/cron-run-store.js";
 import { getCurrencySettings } from "../../lib/config/currencies.js";
 import { senderConfig } from "../../lib/config/sender-countries.js";
 import { currencyPairsForCountry } from "../../lib/config/currency-pairs.js";
 import { resolveQuoteFilters } from "../../lib/quotes/quote-filters.js";
-import { attachConversionFees } from "../../lib/quotes/additional-fees.js";
+import {
+  configuredCurrencyPairCount,
+  savedQuoteCountForRun,
+} from "../../lib/quotes/dashboard-metrics.js";
 import { formatRate, money, quoteLabel } from "../../lib/utils/format.js";
 import { requireSignedInUser } from "../../lib/auth-session.js";
 import PageHeading from "../../components/layout/page-heading.js";
@@ -94,32 +98,26 @@ export default async function DashboardPage({ searchParams = {} }) {
     markets,
     sendMarketOptions,
   );
-  const [conversionAllTimeDataPoints, sendAllTimeDataPoints] =
+  const [conversionAllTimeDataPoints, sendAllTimeDataPoints, latestRuns] =
     await Promise.all([
       conversionStore.cachedAllTimeDataPoints(),
       sendStore.cachedAllTimeDataPoints(),
+      cronRunStore.latest(1),
     ]);
   const snapshots = conversionSnapshots.filter(
     (snapshot) => snapshot.amount === Number(selectedAmount),
   );
-  const sendMarkets = attachConversionFees(
-    sendSnapshots.filter(
-      (snapshot) => snapshot.amount === Number(selectedAmount),
-    ),
-    conversionSnapshots,
+  const sendMarkets = sendSnapshots.filter(
+    (snapshot) => snapshot.amount === Number(selectedAmount),
   );
   const allLatestSnapshots = [...conversionSnapshots, ...sendSnapshots];
-  const currencyPairs = new Set(
-    allLatestSnapshots.map((snapshot) => snapshot.currency),
-  );
+  const currencyPairCount = configuredCurrencyPairCount(settings);
+  const lastRun = latestRuns[0] ?? null;
+  const lastRunDataPoints = lastRun ? savedQuoteCountForRun(lastRun) : null;
   const providers = new Set(
     allLatestSnapshots.flatMap((snapshot) =>
       snapshot.quotes.map((quote) => quote.provider),
     ),
-  );
-  const dataPoints = allLatestSnapshots.reduce(
-    (total, snapshot) => total + snapshot.quotes.length,
-    0,
   );
   const latestFetchedAt = allLatestSnapshots
     .map((snapshot) => snapshot.fetchedAt)
@@ -141,15 +139,23 @@ export default async function DashboardPage({ searchParams = {} }) {
           className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5"
         >
           <SummaryCard
-            label="Currency pairs stored"
-            value={String(currencyPairs.size)}
-            detail={`${sourceCurrency} pairs across Convert and Send`}
+            label="Configured currency pairs"
+            value={String(currencyPairCount)}
+            detail="Distinct pairs across all countries and modes"
             Icon={Layers3}
           />
           <SummaryCard
-            label="Data points"
-            value={dataPoints.toLocaleString("en-GB")}
-            detail="Provider quotes in latest saved snapshots"
+            label="Last run data points"
+            value={
+              lastRunDataPoints === null
+                ? "No runs"
+                : lastRunDataPoints.toLocaleString("en-GB")
+            }
+            detail={
+              lastRun
+                ? "Saved quotes across all providers"
+                : "No quote updates recorded yet"
+            }
             Icon={Database}
           />
           <SummaryCard
@@ -296,15 +302,15 @@ function MarketSection({
                   <td className="whitespace-nowrap px-5 py-3.5 text-right font-medium tabular-nums">
                     <span className="inline-flex items-center justify-end gap-1.5">
                       {money(
-                        snapshot.bestQuote.receivedAmount,
+                        snapshot.bestQuote.targetAmount,
                         snapshot.currency,
                       )}
                       <ReceivedTrend
-                        current={snapshot.bestQuote.receivedAmount}
+                        current={snapshot.bestQuote.targetAmount}
                         previous={
                           previousBestQuotes.get(
                             `${snapshot.currency}-${snapshot.amount}`,
-                          )?.receivedAmount
+                          )?.targetAmount
                         }
                         currency={snapshot.currency}
                       />
@@ -328,10 +334,10 @@ function bestDashboardQuote(snapshot) {
   return snapshot.quotes
     .filter(
       (quote) =>
-        (quote.provider !== "Revolut" || quote.planId === "STANDARD") &&
-        Number.isFinite(quote.receivedAmount),
+        (quote.provider !== "Revolut" || quote.plan === "STANDARD") &&
+        Number.isFinite(quote.targetAmount),
     )
-    .sort((a, b) => b.receivedAmount - a.receivedAmount)[0];
+    .sort((a, b) => b.targetAmount - a.targetAmount)[0];
 }
 
 function ReceivedTrend({ current, previous, currency }) {

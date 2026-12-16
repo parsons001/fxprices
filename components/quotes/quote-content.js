@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import FilterControls from "./filter-controls";
 import Converter from "./converter";
 import { Card } from "../ui/card";
-import { attachConversionFees } from "../../lib/quotes/additional-fees";
 import {
   sourceCurrenciesForPairs,
   targetCurrenciesForSource,
@@ -27,7 +26,6 @@ export default function QuoteContent({
   selectedAmount,
   selectedProviders: initialSelectedProviders,
   sharedSelectedProviders: initialSharedProviders,
-  conversionFeesUnavailable,
   mode,
   snapshots,
   selectedDays,
@@ -60,9 +58,6 @@ export default function QuoteContent({
     useState(sourceCurrencies);
   const [currentSnapshots, setCurrentSnapshots] = useState(snapshots);
   const [isLoading, setIsLoading] = useState(false);
-  const [conversionFeesMissing, setConversionFeesMissing] = useState(
-    conversionFeesUnavailable,
-  );
   const [loadError, setLoadError] = useState("");
   const [preferenceError, setPreferenceError] = useState("");
   const [quoteDataUnavailable, setQuoteDataUnavailable] = useState(false);
@@ -87,8 +82,7 @@ export default function QuoteContent({
 
   useEffect(() => {
     setCurrentSnapshots(snapshots);
-    setConversionFeesMissing(conversionFeesUnavailable);
-  }, [snapshots, conversionFeesUnavailable]);
+  }, [snapshots]);
 
   useEffect(() => {
     setSelectedProviders(
@@ -160,39 +154,18 @@ export default function QuoteContent({
         if (result.error === "Quote configuration is unavailable.") {
           if (requestId.current === currentRequestId) {
             setCurrentSnapshots([]);
-            setConversionFeesMissing(false);
             setQuoteDataUnavailable(true);
           }
           return;
         }
         throw new Error(result.error ?? "Saved quotes could not be loaded.");
       }
-      let nextSnapshots = result.snapshots ?? [];
-      let missingFees = false;
-      if (mode === "send") {
-        try {
-          const convertResponse = await fetch(`/api/convert?${query}`, {
-            cache: "no-store",
-          });
-          if (!convertResponse.ok)
-            throw new Error("Conversion quotes unavailable");
-          const convertResult = await convertResponse.json();
-          nextSnapshots = attachConversionFees(
-            nextSnapshots,
-            convertResult.snapshots ?? [],
-          );
-        } catch {
-          missingFees = true;
-        }
-      }
       if (requestId.current !== currentRequestId) return;
-      setCurrentSnapshots(nextSnapshots);
-      setConversionFeesMissing(missingFees);
+      setCurrentSnapshots(result.snapshots ?? []);
     } catch (error) {
       if (requestId.current !== currentRequestId) return;
       setCurrentSnapshots([]);
       if (error.message === "Quote configuration is unavailable.") {
-        setConversionFeesMissing(false);
         setQuoteDataUnavailable(true);
       } else {
         setLoadError(error.message);
@@ -266,7 +239,6 @@ export default function QuoteContent({
       } catch (error) {
         if (error.message === "Quote configuration is unavailable.") {
           setCurrentSnapshots([]);
-          setConversionFeesMissing(false);
           setLoadError("");
           setQuoteDataUnavailable(true);
         } else {
@@ -334,15 +306,6 @@ export default function QuoteContent({
         onFilterChange={updateFilter}
         onProvidersChange={updateProviders}
       />
-      {conversionFeesMissing && (
-        <Card
-          role="alert"
-          className="mt-6 bg-amber-50 px-5 py-4 text-sm text-amber-950"
-        >
-          Conversion fees could not be loaded. International payment fees are
-          temporarily unavailable and appear as —. Try refreshing the page.
-        </Card>
-      )}
       {loadError && (
         <Card
           role="alert"

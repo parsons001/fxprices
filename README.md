@@ -116,7 +116,7 @@ Requests and snapshots carry `senderCountry` and `sourceCurrency`. Wise receives
 
 The protected update endpoint refreshes United Kingdom and Ireland profiles only. Add `?senderCountry=IE` or `?senderCountry=GB` to update one country. Spain updates are disabled, including explicit `?senderCountry=ES` requests. Spain is not a supported profile in the dropdown or read-only endpoints. No live quote fetching occurs when viewing the pages.
 
-Quote `sourceAmount`, `feeGbp` and related amount fields use the snapshot's `sourceCurrency`; always use that field to interpret amounts. Quote filters use the `amount` query parameter in both Convert and Send.
+Snapshot quotes contain `provider`, `plan`, `rate`, `displayedFee`, `sourceAmount`, `targetAmount`, `transferFee` and `exchangeFee`. Fees and source amounts use the snapshot's `sourceCurrency`; target amounts use its `currency`. Unavailable fee components and plans are `null`. Estimated-plan status is stored separately in the snapshot's `quoteEstimates`. Quote filters use the `amount` query parameter in both Convert and Send.
 
 ## Code organization
 

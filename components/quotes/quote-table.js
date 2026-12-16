@@ -3,6 +3,10 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { formatPct, formatRate, money, trueCost } from "../../lib/utils/format";
 import { resolveQuoteDate } from "../../lib/quotes/date-filters";
+import {
+  paymentFeeForQuote,
+  variableFeeForQuote,
+} from "../../lib/quotes/additional-fees";
 import { Card, CardContent } from "../ui/card";
 import { Table } from "../ui/table";
 import { SelectField } from "../ui/select-field";
@@ -106,7 +110,6 @@ export default function QuoteTable({
                   currency={currency}
                   isSend={isSend}
                   sourceCurrency={sourceCurrency}
-                  formatDate={formatDate}
                 />
               ))}
             </tbody>
@@ -120,9 +123,9 @@ export default function QuoteTable({
           {isSend && (
             <>
               {" "}
-              International payment fee = max(0, Send fee − nearest matching
-              Convert fee from the same time). Values are in {sourceCurrency}; —
-              means no nearby matching fee is available.
+              The international payment fee is Wise's flat fee, Revolut's
+              transfer fee, or Remitly's displayed fee. Values are in{" "}
+              {sourceCurrency}; unavailable fee details are omitted.
             </>
           )}
         </p>
@@ -131,14 +134,7 @@ export default function QuoteTable({
   );
 }
 
-function PairRows({
-  rows,
-  pair,
-  currency,
-  isSend,
-  sourceCurrency,
-  formatDate,
-}) {
+function PairRows({ rows, pair, currency, isSend, sourceCurrency }) {
   return (
     <>
       {pair.storage?.saved === false && (
@@ -149,39 +145,58 @@ function PairRows({
           </td>
         </tr>
       )}
-      {rows.map((row, index) => (
-        <tr key={index}>
-          <td>{money(row.sourceAmount, sourceCurrency)}</td>
-          <td>{row.label}</td>
-          <td>{money(row.receivedAmount, currency)}</td>
-          <td>{formatRate(row.rate)}</td>
-          <td>{formatRate(row.midMarketRate)}</td>
-          <td>
-            {money(row.feeGbp, sourceCurrency)}
-            {isSend && (
-              <span
-                className="block text-xs text-muted-foreground"
-                title={
-                  row.provider === "Remitly"
-                    ? "Remitly's displayed fee is the international payment fee"
-                    : row.convertFeeDate
-                      ? `Send fee minus nearest saved Convert fee (${formatDate(row.convertFeeDate, { dateStyle: "medium", timeStyle: "short" })})${row.convertFeeEstimated ? "; estimated Convert fee" : ""}`
-                      : "Nearby matching Convert fee unavailable"
-                }
-              >
-                International payment fee: {row.additionalFeeGbp > 0 ? "+" : ""}
-                {money(row.additionalFeeGbp, sourceCurrency)}
-              </span>
-            )}
-          </td>
-          <td className={getMarkupClass(row.markup)}>
-            {formatPct(row.markup)}
-          </td>
-          <td>
-            {money(trueCost(row.markup, row.sourceAmount), sourceCurrency)}
-          </td>
-        </tr>
-      ))}
+      {rows.map((row, index) => {
+        const variableFee = variableFeeForQuote(row);
+        const paymentFee = paymentFeeForQuote(row);
+        return (
+          <tr key={index}>
+            <td>{money(row.sourceAmount, sourceCurrency)}</td>
+            <td>
+              {row.label}
+              {row.estimated && " (estimated)"}
+            </td>
+            <td>{money(row.targetAmount, currency)}</td>
+            <td>{formatRate(row.rate)}</td>
+            <td>{formatRate(row.midMarketRate)}</td>
+            <td>
+              {money(row.displayedFee, sourceCurrency)}
+              {isSend && variableFee !== null && (
+                <span
+                  className="block text-xs text-muted-foreground"
+                  title={
+                    row.provider === "Revolut" && sourceCurrency === currency
+                      ? "Revolut's quoted FX fee is excluded from the same-currency total"
+                      : undefined
+                  }
+                >
+                  Conversion fee: {money(variableFee, sourceCurrency)}
+                </span>
+              )}
+              {isSend && paymentFee !== null && (
+                <span
+                  className="block text-xs text-muted-foreground"
+                  title={
+                    row.provider === "Wise"
+                      ? "Wise's quoted flat fee is the international payment fee"
+                      : row.provider === "Remitly"
+                        ? "Remitly's displayed fee is the international payment fee"
+                        : "Revolut's quoted transfer fee is the international payment fee"
+                  }
+                >
+                  International payment fee: {paymentFee > 0 ? "+" : ""}
+                  {money(paymentFee, sourceCurrency)}
+                </span>
+              )}
+            </td>
+            <td className={getMarkupClass(row.markup)}>
+              {formatPct(row.markup)}
+            </td>
+            <td>
+              {money(trueCost(row.markup, row.sourceAmount), sourceCurrency)}
+            </td>
+          </tr>
+        );
+      })}
       {pair.errors.map((error, index) => (
         <tr key={`error-${index}`}>
           <td>{money(pair.amount, sourceCurrency)}</td>

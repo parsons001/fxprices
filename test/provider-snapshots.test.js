@@ -22,12 +22,16 @@ function snapshot(
       : [
           {
             provider,
+            plan: null,
             rate: 1.2,
             sourceAmount: 100,
-            receivedAmount: 119,
-            feeGbp: 1,
+            targetAmount: 119,
+            displayedFee: 1,
+            transferFee: null,
+            exchangeFee: null,
           },
         ],
+    quoteEstimates: [],
     errors: failed ? [{ provider, message: "HTTP 403" }] : [],
   };
 }
@@ -43,11 +47,7 @@ test("latest view preserves other providers when a newer independent snapshot ar
     "Wise",
   ]);
   assert.equal(views[0].midMarketRate, 1.2);
-  assert.ok(views[0].quotes.every((quote) => Number.isFinite(quote.markupPct)));
-  assert.equal(
-    views[0].quotes.find((quote) => quote.provider === "Wise").fetchedAt,
-    "2026-12-14T12:00:00.000Z",
-  );
+  assert.equal(views[0].providerFetchedAt.Wise, "2026-12-14T12:00:00.000Z");
 });
 
 test("failed provider replaces only its own older result, leaving successful siblings visible", () => {
@@ -66,7 +66,38 @@ test("failed provider replaces only its own older result, leaving successful sib
 test("a provider is visible immediately even if Wise has not completed", () => {
   const view = providerSnapshotViews([snapshot("revolut", "Revolut", 0)])[0];
   assert.equal(view.quotes[0].provider, "Revolut");
-  assert.equal(view.quotes[0].markupPct, null);
+  assert.equal(view.midMarketRate, null);
+});
+
+test("read views retain provider estimate metadata", () => {
+  const revolut = snapshot("revolut", "Revolut", 1);
+  revolut.quotes[0].plan = "PLUS";
+  revolut.quoteEstimates = [
+    { provider: "Revolut", plan: "PLUS", estimated: true },
+  ];
+  const wise = snapshot("wise", "Wise", 0);
+  wise.schemaVersion = 2;
+  wise.quotes = [
+    {
+      provider: "Wise",
+      plan: null,
+      rate: 1.2,
+      displayedFee: 1,
+      sourceAmount: 100,
+      targetAmount: 119,
+      transferFee: null,
+      exchangeFee: null,
+    },
+  ];
+  const view = providerSnapshotViews([wise, revolut])[0];
+  assert.deepEqual(view.quoteEstimates, [
+    { provider: "Revolut", plan: "PLUS", estimated: true },
+  ]);
+  assert.ok(view.quotes.every((quote) => Object.keys(quote).length === 8));
+  assert.equal(
+    view.quotes.find((quote) => quote.provider === "Revolut").targetAmount,
+    119,
+  );
 });
 
 test("migrated provider snapshots sharing a group remain together in history", () => {
@@ -88,10 +119,13 @@ test("migrated provider snapshots sharing a group remain together in history", (
         quotes: [
           {
             provider: "Revolut",
+            plan: "STANDARD",
             rate: 1.2,
             sourceAmount: 100,
-            receivedAmount: 119,
-            feeGbp: 1,
+            targetAmount: 119,
+            displayedFee: 1,
+            transferFee: null,
+            exchangeFee: null,
           },
         ],
       },

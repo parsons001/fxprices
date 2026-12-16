@@ -1,4 +1,3 @@
-import { attachConversionFees } from "../../lib/quotes/additional-fees.js";
 import { resolveQuoteFilters } from "../../lib/quotes/quote-filters.js";
 import { conversionStore } from "../../lib/db/conversion-store.js";
 import { sendStore } from "../../lib/db/send-store.js";
@@ -49,8 +48,6 @@ export default async function QuotePage({
   const sharedSelectedProviders = filterParams.providers
     ? resolveQuoteFilters(filterParams, settings, "send").selectedProviders
     : selectedProviders;
-  let snapshots = [];
-  let conversionFeesUnavailable = false;
   const store = mode === "send" ? sendStore : conversionStore;
   const historyOptions = {
     senderCountry,
@@ -59,23 +56,7 @@ export default async function QuotePage({
     currency: selectedCurrency || null,
     amount: selectedAmount || null,
   };
-  const snapshotsPromise = store.history(historyOptions).catch(() => []);
-  const conversionsPromise =
-    mode === "send"
-      ? conversionStore.history(historyOptions).catch(() => {
-          conversionFeesUnavailable = true;
-          return [];
-        })
-      : Promise.resolve([]);
-  const [historySnapshots, conversions] = await Promise.all([
-    snapshotsPromise,
-    conversionsPromise,
-  ]);
-  snapshots = historySnapshots;
-
-  if (mode === "send") {
-    snapshots = attachConversionFees(snapshots, conversions);
-  }
+  const snapshots = await store.history(historyOptions).catch(() => []);
 
   return (
     <QuoteContent
@@ -94,7 +75,6 @@ export default async function QuotePage({
       selectedAmount={selectedAmount}
       selectedProviders={selectedProviders}
       sharedSelectedProviders={sharedSelectedProviders}
-      conversionFeesUnavailable={conversionFeesUnavailable}
       mode={mode}
       snapshots={snapshots}
       selectedDays={selectedDays}

@@ -116,11 +116,16 @@ test("latest snapshot lookup batches recent provider results without per-market 
     quotes: [
       {
         provider,
+        plan: provider === "Revolut" ? "STANDARD" : null,
         rate: 1.2,
+        displayedFee: 0,
         sourceAmount: 100,
-        receivedAmount: provider === "Wise" ? 120 : 119,
+        targetAmount: provider === "Wise" ? 120 : 119,
+        transferFee: null,
+        exchangeFee: null,
       },
     ],
+    quoteEstimates: [],
     errors: [],
   }));
   const store = createQuoteStore("indexed_recent_test");

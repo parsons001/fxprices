@@ -186,7 +186,15 @@ function preparePair(pair, selectedProviders) {
         midMarketRate,
         markup: Number.isFinite(markup) ? Math.abs(markup) : markup,
         label: quoteLabel(quote),
-        fetchedAt: quote.fetchedAt ?? normalizedPair.fetchedAt,
+        estimated: normalizedPair.quoteEstimates?.some(
+          (entry) =>
+            entry.provider === quote.provider &&
+            entry.plan === quote.plan &&
+            entry.estimated,
+        ),
+        fetchedAt:
+          normalizedPair.providerFetchedAt?.[quote.provider] ??
+          normalizedPair.fetchedAt,
       };
     });
   return { pair: normalizedPair, rows };

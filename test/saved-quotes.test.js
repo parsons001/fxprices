@@ -132,20 +132,20 @@ test("Saved snapshots are normalized for incomplete data", () => {
 
 test("Convert and Send quotes use the same provider and plan order", () => {
   const convertQuotes = [
-    { provider: "Revolut", planId: "ULTRA" },
+    { provider: "Revolut", plan: "ULTRA" },
     { provider: "Wise" },
-    { provider: "Revolut", planId: "PLUS" },
-    { provider: "Revolut", planId: "STANDARD" },
+    { provider: "Revolut", plan: "PLUS" },
+    { provider: "Revolut", plan: "STANDARD" },
   ];
   const sendQuotes = [
-    { provider: "Revolut", planId: "STANDARD" },
-    { provider: "Revolut", planId: "PLUS" },
+    { provider: "Revolut", plan: "STANDARD" },
+    { provider: "Revolut", plan: "PLUS" },
     { provider: "Wise" },
-    { provider: "Revolut", planId: "ULTRA" },
+    { provider: "Revolut", plan: "ULTRA" },
   ];
   const order = (quotes) =>
     sortQuotesForDisplay(quotes).map(
-      (quote) => `${quote.provider}:${quote.planId ?? ""}`,
+      (quote) => `${quote.provider}:${quote.plan ?? ""}`,
     );
   assert.deepEqual(order(convertQuotes), order(sendQuotes));
   assert.deepEqual(order(convertQuotes), [

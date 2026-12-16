@@ -9,7 +9,6 @@ import {
   resolveSelectedProviders,
 } from "../lib/quotes/quote-filters.js";
 import { parseCurrencyPairs } from "../lib/config/currency-pairs.js";
-import { attachConversionFees } from "../lib/quotes/additional-fees.js";
 
 test("shared page filters preserve country defaults and reject invalid selections", () => {
   const settings = {
@@ -81,13 +80,13 @@ test("shared page filters preserve country defaults and reject invalid selection
   assert.equal(independentCurrency.selectedCurrency, "GBP");
   assert.ok(independentCurrency.currencies.includes("GBP"));
   assert.equal(
-    isQuoteProviderSelected({ provider: "Revolut", planId: "PLUS" }, [
+    isQuoteProviderSelected({ provider: "Revolut", plan: "PLUS" }, [
       "Revolut:PLUS",
     ]),
     true,
   );
   assert.equal(
-    isQuoteProviderSelected({ provider: "Revolut", planId: "STANDARD" }, [
+    isQuoteProviderSelected({ provider: "Revolut", plan: "STANDARD" }, [
       "Revolut:PLUS",
     ]),
     false,
@@ -168,61 +167,4 @@ test("Remitly is selectable only for send quotes", () => {
     ).selectedProviders,
     ["Remitly"],
   );
-});
-
-test("Send fee enrichment matches the nearest historical conversion and preserves missing comparisons", () => {
-  const quote = { provider: "Revolut", planId: "PLUS", feeGbp: 1 };
-  const snapshot = {
-    currency: "EUR",
-    amount: 100,
-    fetchedAt: "2026-09-25T00:00:01Z",
-    quotes: [quote],
-  };
-  const conversions = [
-    {
-      ...snapshot,
-      fetchedAt: "2026-09-25T00:00:00Z",
-      quotes: [{ ...quote, feeGbp: 2, estimated: true }],
-    },
-    {
-      ...snapshot,
-      fetchedAt: "2026-09-25T01:00:00Z",
-      quotes: [{ ...quote, feeGbp: 0.5 }],
-    },
-  ];
-  const [result] = attachConversionFees([snapshot], conversions);
-  assert.equal(result.quotes[0].additionalFeeGbp, 0);
-  assert.equal(result.quotes[0].convertFeeEstimated, true);
-  assert.equal(result.quotes[0].convertFeeDate, conversions[0].fetchedAt);
-  assert.equal(snapshot.quotes[0].additionalFeeGbp, undefined);
-  assert.equal(
-    attachConversionFees(
-      [snapshot],
-      [{ ...conversions[0], amount: 500, fetchedAt: snapshot.fetchedAt }],
-    )[0].quotes[0].additionalFeeGbp,
-    null,
-  );
-  assert.equal(
-    attachConversionFees(
-      [snapshot],
-      [{ ...conversions[0], fetchedAt: "2026-09-25T00:10:00Z" }],
-    )[0].quotes[0].additionalFeeGbp,
-    null,
-  );
-});
-
-test("Remitly international payment fee uses its displayed fee", () => {
-  const [result] = attachConversionFees(
-    [
-      {
-        currency: "EUR",
-        amount: 100,
-        fetchedAt: "2026-09-25T00:00:01Z",
-        quotes: [{ provider: "Remitly", feeGbp: 2.45 }],
-      },
-    ],
-    [],
-  );
-  assert.equal(result.quotes[0].additionalFeeGbp, 2.45);
-  assert.equal(result.quotes[0].convertFeeDate, null);
 });

@@ -23,6 +23,8 @@ const wise = [
     sourceAmount: 100,
     targetAmount: 118.8,
     total: 1,
+    flatFee: 0.4,
+    variableFee: 0.6,
     midRate: 1.2,
   },
 ];
@@ -102,17 +104,71 @@ test("Remitly requests the Nigeria corridor for NGN sends", async (t) => {
 
 test("Send selects balance-to-bank and bank route, deducting quoted fees once", () => {
   assert.equal(wiseSendQuotes(wise, "EUR")[0].receivedAmount, 118.8);
+  assert.equal(wiseSendQuotes(wise, "EUR")[0].transferFeeGbp, 0.4);
+  assert.equal(wiseSendQuotes(wise, "EUR")[0].variableFeeGbp, 0.6);
   const q = revolutSendQuotes(revolut, "EUR", 100)[0];
   assert.equal(q.receivedAmount, 118.8);
   assert.equal(q.feeGbp, 1);
   assert.equal(q.sourceAmount, 100);
   assert.equal(q.transferFeeGbp, 0.5);
+  assert.equal(q.variableFeeGbp, 0.5);
   assert.equal(q.calculated, true);
   assert.throws(() =>
     wiseSendQuotes([{ ...wise[0], payOutMethod: "BALANCE" }], "EUR"),
   );
   assert.throws(() => revolutSendQuotes(revolut, "JPY", 100));
 });
+
+test("Wise preserves zero flat fees and reports a missing flat fee as unavailable", () => {
+  assert.equal(
+    wiseSendQuotes([{ ...wise[0], flatFee: 0 }], "EUR")[0].transferFeeGbp,
+    0,
+  );
+  assert.equal(
+    wiseSendQuotes([{ ...wise[0], flatFee: undefined }], "EUR")[0]
+      .transferFeeGbp,
+    null,
+  );
+});
+
+test("Wise preserves zero variable fees and reports a missing fee as unavailable", () => {
+  assert.equal(
+    wiseSendQuotes([{ ...wise[0], variableFee: 0 }], "EUR")[0].variableFeeGbp,
+    0,
+  );
+  assert.equal(
+    wiseSendQuotes([{ ...wise[0], variableFee: undefined }], "EUR")[0]
+      .variableFeeGbp,
+    null,
+  );
+});
+
+test("Revolut preserves zero fees and reports missing fee components", () => {
+  const withFees = (fees) => ({
+    ...revolut,
+    routes: [
+      {
+        id: "BANK",
+        plans: [{ id: "STANDARD", name: "Standard", fees }],
+      },
+    ],
+  });
+  const zero = revolutSendQuotes(
+    withFees({ currency: "GBP", total: 0, transfer: 0, fx: 0 }),
+    "EUR",
+    100,
+  )[0];
+  assert.equal(zero.transferFeeGbp, 0);
+  assert.equal(zero.variableFeeGbp, 0);
+  const missing = revolutSendQuotes(
+    withFees({ currency: "GBP", total: 0 }),
+    "EUR",
+    100,
+  )[0];
+  assert.equal(missing.transferFeeGbp, null);
+  assert.equal(missing.variableFeeGbp, null);
+});
+
 test("Same-currency Revolut bank transfer excludes FX fees but keeps transfer fees", () => {
   const quote = revolutSendQuotes(
     {
@@ -142,6 +198,7 @@ test("Same-currency Revolut bank transfer excludes FX fees but keeps transfer fe
   assert.equal(quote.feeGbp, 0.5);
   assert.equal(quote.receivedAmount, 99.5);
   assert.equal(quote.transferFeeGbp, 0.5);
+  assert.equal(quote.variableFeeGbp, 1);
   assert.equal(quote.exchangeFeeGbp, 0);
 });
 
@@ -174,6 +231,7 @@ test("Same-currency JPY Revolut bank transfer uses zero-decimal fee units", () =
   assert.equal(quote.feeGbp, 50);
   assert.equal(quote.receivedAmount, 9950);
   assert.equal(quote.transferFeeGbp, 50);
+  assert.equal(quote.variableFeeGbp, 100);
   assert.equal(quote.exchangeFeeGbp, 0);
 });
 test("Send uses separate storage, country routing, amount units and provider errors", async (t) => {
@@ -264,6 +322,22 @@ test("Send uses separate storage, country routing, amount units and provider err
     await fetchAndStoreSend(request(), getTestCurrencySettings)
   ).json();
   assert.equal(result.quotes.length, 3);
+  assert.equal(
+    saved[0].quotes.find(({ provider }) => provider === "Wise").transferFee,
+    0.4,
+  );
+  assert.equal(
+    saved[0].quotes.find(({ provider }) => provider === "Wise").exchangeFee,
+    0.6,
+  );
+  assert.equal(
+    saved[0].quotes.find(({ provider }) => provider === "Revolut").exchangeFee,
+    0.5,
+  );
+  assert.equal(
+    saved[0].quotes.find(({ provider }) => provider === "Revolut").transferFee,
+    0.5,
+  );
   assert.deepEqual(remitlyAmounts, ["100.00", "99.00"]);
   assert.deepEqual(
     result.quotes.find(({ provider }) => provider === "Remitly"),
