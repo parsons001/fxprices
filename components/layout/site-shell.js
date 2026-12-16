@@ -15,10 +15,14 @@ const standalonePages = new Set([
 export default function SiteShell({ children }) {
   const pathname = usePathname();
   const standalone = standalonePages.has(pathname);
+  const publicPage =
+    pathname === "/" ||
+    pathname === "/currency-pairs" ||
+    pathname.startsWith("/pair/");
 
   return (
     <>
-      {!standalone && (
+      {!standalone && !publicPage && (
         <Suspense
           fallback={
             <div className="border-sidebar-border bg-sidebar h-16 border-b lg:fixed lg:inset-y-0 lg:h-full lg:w-56 lg:border-r" />
@@ -27,7 +31,10 @@ export default function SiteShell({ children }) {
           <SiteNavigation />
         </Suspense>
       )}
-      <div id="workspace" className={`min-w-0 ${standalone ? "" : "lg:ml-56"}`}>
+      <div
+        id="workspace"
+        className={`min-w-0 ${standalone || publicPage ? "" : "lg:ml-56"}`}
+      >
         {children}
       </div>
     </>
