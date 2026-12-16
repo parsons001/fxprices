@@ -24,9 +24,9 @@ export default function PublicHome({
               Know what you&apos;ll actually get.
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Compare saved exchange quotes from Wise and Revolut by the amount
-              that lands in your recipient&apos;s account—not just the headline
-              rate.
+              Compare saved exchange quotes from Wise, Revolut, and Remitly by
+              the amount that lands in your recipient&apos;s account—not just
+              the headline rate.
             </p>
             <Link
               href="#currency-pairs"
