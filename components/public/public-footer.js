@@ -11,6 +11,12 @@ export default function PublicFooter() {
         >
           <Link
             className="min-h-11 py-3 hover:text-foreground"
+            href="/send-comparison"
+          >
+            Send rates
+          </Link>
+          <Link
+            className="min-h-11 py-3 hover:text-foreground"
             href="/currency-pairs"
           >
             Currency pairs

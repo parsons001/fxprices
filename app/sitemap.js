@@ -8,6 +8,7 @@ export default async function sitemap() {
   const urls = [
     "",
     "/currency-pairs",
+    "/send-comparison",
     ...pairs.map((pair) => `/pair/${pair.slug}`),
   ];
 

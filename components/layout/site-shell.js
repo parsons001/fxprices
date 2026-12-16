@@ -18,6 +18,7 @@ export default function SiteShell({ children }) {
   const publicPage =
     pathname === "/" ||
     pathname === "/currency-pairs" ||
+    pathname === "/send-comparison" ||
     pathname.startsWith("/pair/");
 
   return (

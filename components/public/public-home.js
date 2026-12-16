@@ -24,15 +24,21 @@ export default function PublicHome({
               Know what you&apos;ll actually get.
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Compare saved exchange quotes from Wise, Revolut, and Remitly by
-              the amount that lands in your recipient&apos;s account—not just
-              the headline rate.
+              Compare saved conversion quotes from Wise and Revolut by the
+              amount that lands in your recipient&apos;s account—not just the
+              headline rate.
             </p>
             <Link
               href="#currency-pairs"
               className="flex min-h-11 w-fit items-center rounded-md text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Explore currency pair guides
+            </Link>
+            <Link
+              href="/send-comparison"
+              className="flex min-h-11 w-fit items-center rounded-md text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Compare bank-transfer quotes
             </Link>
           </div>
           <div id="calculator" className="scroll-mt-6">

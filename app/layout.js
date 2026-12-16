@@ -11,7 +11,7 @@ export const metadata = {
     template: "%s | FX Prices",
   },
   description:
-    "Compare saved Wise and Revolut conversion prices by the amount your recipient gets. Explore exchange rate calculators for configured currency pairs.",
+    "Compare saved Wise and Revolut conversion prices, plus Wise, Revolut and Remitly bank-transfer quotes by recipient amount.",
   applicationName: "FX Prices",
   openGraph: {
     type: "website",

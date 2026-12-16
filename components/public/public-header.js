@@ -22,10 +22,17 @@ export default function PublicHeader() {
           className="flex items-center gap-2 sm:gap-5"
         >
           <Link
+            href="/send-comparison"
+            className="flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Send rates
+          </Link>
+          <Link
             href="/currency-pairs"
             className="flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            Currency pairs
+            <span className="sm:hidden">Pairs</span>
+            <span className="hidden sm:inline">Currency pairs</span>
           </Link>
           <Link
             href="/sign-in"
