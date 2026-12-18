@@ -6,15 +6,82 @@ import {
   queueRetry,
 } from "../lib/jobs/quote-worker.js";
 import { providerRequests } from "../lib/jobs/quote-plan.js";
+import { summarizeProgress } from "../lib/jobs/provider-run-store.js";
 
 const runId = "0123456789abcdef01234567";
 const message = { runId, provider: "Wise" };
+
+function virtualClock() {
+  let time = 0;
+  const timers = new Set();
+  return {
+    now: () => time,
+    advance: (ms) => {
+      time += ms;
+    },
+    sleep(ms, signal) {
+      return new Promise((resolve, reject) => {
+        const timer = {
+          at: time + ms,
+          resolve: () => {
+            signal?.removeEventListener("abort", abort);
+            resolve();
+          },
+        };
+        const abort = () => {
+          timers.delete(timer);
+          reject(new Error("Aborted"));
+        };
+        timers.add(timer);
+        signal?.addEventListener("abort", abort, { once: true });
+      });
+    },
+    async run(task) {
+      let settled = false,
+        error,
+        value;
+      task.then(
+        (result) => {
+          value = result;
+          settled = true;
+        },
+        (reason) => {
+          error = reason;
+          settled = true;
+        },
+      );
+      for (let step = 0; !settled && step < 10000; step++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (settled) break;
+        assert.ok(
+          timers.size,
+          "Scheduler stalled without a timer or active request",
+        );
+        time = Math.max(
+          time,
+          Math.min(...[...timers].map((timer) => timer.at)),
+        );
+        for (const timer of [...timers])
+          if (timer.at <= time) {
+            timers.delete(timer);
+            timer.resolve();
+          }
+      }
+      assert.ok(settled, "Scheduler did not terminate");
+      if (error) throw error;
+      return value;
+    },
+  };
+}
+
 function setup({
   amounts = [100, 200, 300, 400, 500],
   rate = 2,
+  concurrency = 2,
   update,
   budgetMs,
 } = {}) {
+  const clock = virtualClock();
   const configuration = {
     amounts,
     convertCurrencyPairs: { GB: [{ sourceCurrency: "GBP", currency: "EUR" }] },
@@ -27,8 +94,8 @@ function setup({
     countries: ["GB"],
     configuration,
     requestsPerSecond: rate,
+    maxConcurrentRequests: concurrency,
     status: "queued",
-    nextIndex: 0,
     attempts: {},
     batches: [],
     progress: {
@@ -40,10 +107,12 @@ function setup({
     },
     quotesRetrieved: 0,
   };
-  const saved = new Map();
-  const calls = [];
-  let time = 0;
-  const clone = (value) => structuredClone(value);
+  const saved = new Map(),
+    calls = [],
+    checkpoints = [];
+  let active = 0,
+    peak = 0;
+  const clone = structuredClone;
   const store = {
     run: async () => clone(run),
     claim: async () => {
@@ -51,29 +120,18 @@ function setup({
       run.status = "running";
       return clone(run);
     },
-    recordAttempts: async (_, attempts) => {
+    recordState: async (_, attempts, throttle) => {
       run.attempts = clone(attempts);
+      run.throttle = clone(throttle);
     },
     outcomes: async (_, contexts, start) =>
       contexts.map((_, offset) => saved.get(start + offset) ?? null),
     saveOutcome: async (_, context, index, result, attempts) => {
       if (!saved.has(index)) saved.set(index, { ...clone(result), attempts });
     },
-    completeBatch: async (_, contexts, start) => {
-      const outcomes = contexts.map((_, offset) => saved.get(start + offset));
-      assert.ok(outcomes.every(Boolean));
-      const failed = outcomes.filter((outcome) => outcome.errors.length).length;
-      run.nextIndex = start + contexts.length;
-      run.attempts = {};
-      run.progress.completed += contexts.length;
-      run.progress.pending -= contexts.length;
-      run.progress.failed += failed;
-      run.progress.succeeded += contexts.length - failed;
-      run.quotesRetrieved += outcomes.reduce(
-        (sum, outcome) => sum + outcome.quotes.length,
-        0,
-      );
-      run.batches.push({ start, failed });
+    checkpoint: async (_, contexts, outcomes) => {
+      Object.assign(run, summarizeProgress(contexts, outcomes));
+      checkpoints.push({ at: clock.now(), ...run.progress });
       return clone(run);
     },
     release: async () => {
@@ -96,122 +154,227 @@ function setup({
   const worker = createQuoteWorker({
     store,
     expectedProvider: "Wise",
-    now: () => time,
-    sleep: async (ms) => {
-      time += ms;
-    },
+    now: clock.now,
+    sleep: clock.sleep,
     budgetMs,
     updates: {
       convert: async (context) => {
-        calls.push({ amount: context.amount, at: time });
-        return update ? update(context, success, saved) : success(context);
+        calls.push({ amount: context.amount, at: clock.now() });
+        active++;
+        peak = Math.max(peak, active);
+        try {
+          return update
+            ? await update(context, success, clock)
+            : success(context);
+        } finally {
+          active--;
+        }
       },
     },
   });
   return {
+    clock,
     store,
     worker,
     saved,
     calls,
+    checkpoints,
+    execute: () => clock.run(worker(message)),
     run: () => clone(run),
     setRun: (change) => Object.assign(run, change),
+    peak: () => peak,
   };
 }
 
-test("configured batches run concurrently and launches stay within requests per second", async () => {
-  let active = 0;
-  let peak = 0;
+test("request starts are evenly spaced while slow requests overlap", async () => {
   const s = setup({
-    update: async (context, success) => {
-      active++;
-      peak = Math.max(peak, active);
-      await Promise.resolve();
-      active--;
+    concurrency: 10,
+    update: async (context, success, clock) => {
+      await clock.sleep(2000);
       return success(context);
     },
   });
-  await s.worker(message);
-  assert.equal(peak, 2);
+  await s.execute();
   assert.deepEqual(
     s.calls.map((call) => call.at),
-    [1000, 1000, 2000, 2000, 3000],
+    [0, 500, 1000, 1500, 2000],
   );
+  assert.ok(s.peak() >= 4);
   assert.equal(s.run().status, "success");
-  assert.equal(s.run().quotesRetrieved, 5);
-  assert.equal(s.run().progress.pending, 0);
 });
 
-test("provider failures back off to exactly three attempts and retain successes", async () => {
+test("a slow request occupies one slot without blocking faster requests", async () => {
   const s = setup({
-    amounts: [100, 200],
-    update: async (context, success) => {
-      if (context.amount === 200) throw new Error("HTTP 429");
+    update: async (context, success, clock) => {
+      await clock.sleep(context.amount === 100 ? 10000 : 50);
       return success(context);
     },
   });
-  await s.worker(message);
+  await s.execute();
+  assert.deepEqual(
+    s.calls.map((call) => call.at),
+    [0, 500, 1000, 1500, 2000],
+  );
+  assert.equal(s.peak(), 2);
+  assert.ok(
+    s.checkpoints.some(
+      (checkpoint) => checkpoint.at < 10000 && checkpoint.completed >= 2,
+    ),
+  );
+  assert.equal(s.run().quotesRetrieved, 5);
+});
+
+test("concurrency independently caps in-flight requests", async () => {
+  const s = setup({
+    rate: 10,
+    concurrency: 2,
+    update: async (context, success, clock) => {
+      await clock.sleep(1000);
+      return success(context);
+    },
+  });
+  await s.execute();
+  assert.equal(s.peak(), 2);
+  assert.deepEqual(
+    s.calls.map((call) => call.at),
+    [0, 100, 1000, 1100, 2000],
+  );
+});
+
+test("ordinary failures back off three attempts without blocking fresh requests", async () => {
+  const s = setup({
+    amounts: [100, 200, 300],
+    update: async (context, success) => {
+      if (context.amount === 100) throw new Error("HTTP 503");
+      return success(context);
+    },
+  });
+  await s.execute();
   assert.deepEqual(
     s.calls.map((call) => [call.amount, call.at]),
     [
-      [100, 1000],
-      [200, 1000],
-      [200, 6000],
-      [200, 16000],
+      [100, 0],
+      [200, 500],
+      [300, 1000],
+      [100, 5000],
+      [100, 15000],
     ],
   );
   assert.equal(s.run().status, "partial");
-  assert.equal(s.run().progress.failed, 1);
-  assert.equal(s.saved.get(1).attempts, 3);
-  assert.equal(s.saved.get(1).errors[0].message, "HTTP 429");
+  assert.equal(s.saved.get(0).attempts, 3);
 });
 
-test("all failures finish failed and empty quote responses also fail", async () => {
+test("429 pauses all launches and halves the rate even without Retry-After", async () => {
+  let limited = false;
   const s = setup({
-    amounts: [100],
-    update: async (context) => ({ ...context, quotes: [], errors: [] }),
-  });
-  await s.worker(message);
-  assert.equal(s.calls.length, 3);
-  assert.equal(s.run().status, "failed");
-  assert.match(s.saved.get(0).errors[0].message, /no quotes/);
-});
-
-test("a response is saved while a slower request in the same batch is still pending", async () => {
-  let release;
-  const slow = new Promise((resolve) => {
-    release = resolve;
-  });
-  const s = setup({
-    amounts: [100, 200],
     update: async (context, success) => {
-      if (context.amount === 200) await slow;
+      if (!limited) {
+        limited = true;
+        throw Object.assign(new Error("HTTP 429"), { status: 429 });
+      }
       return success(context);
     },
   });
-  const running = s.worker(message);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(s.saved.size, 1);
-  assert.equal(s.run().progress.completed, 0);
-  release();
-  await running;
-  assert.equal(s.saved.size, 2);
+  await s.execute();
+  assert.equal(s.calls[1].at, 5000);
+  assert.equal(s.run().throttle.rate, 1);
+  for (let i = 2; i < s.calls.length; i++)
+    assert.ok(s.calls[i].at - s.calls[i - 1].at >= 1000);
 });
 
-test("time budget redelivers the same provider run from its next batch", async () => {
-  const s = setup({ budgetMs: 1000 });
-  await assert.rejects(s.worker(message), ContinueProviderRun);
-  assert.equal(s.run().nextIndex, 2);
-  await assert.rejects(s.worker(message), ContinueProviderRun);
-  assert.equal(s.run().nextIndex, 4);
-  await s.worker(message);
-  assert.equal(s.calls.length, 5);
+test("simultaneous 429s extend cooldown without repeated rate reductions", async () => {
+  let count = 0;
+  const s = setup({
+    rate: 10,
+    concurrency: 5,
+    update: async (context, success, clock) => {
+      const attempt = ++count;
+      if (attempt <= 3) {
+        await clock.sleep(1000);
+        throw Object.assign(new Error("HTTP 429"), {
+          status: 429,
+          retryAtMs: clock.now() + 6000,
+        });
+      }
+      return success(context);
+    },
+  });
+  await s.execute();
+  assert.equal(s.run().throttle.rate, 5);
+  assert.ok(
+    s.calls.filter((call) => call.at >= 1000).every((call) => call.at >= 7200),
+  );
+});
+
+test("rate gradually recovers after sustained success but never above its ceiling", async () => {
+  let limited = false;
+  const s = setup({
+    rate: 4,
+    amounts: Array.from({ length: 80 }, (_, i) => i + 1),
+    update: async (context, success) => {
+      if (!limited) {
+        limited = true;
+        throw Object.assign(new Error("HTTP 429"), { status: 429 });
+      }
+      return success(context);
+    },
+  });
+  await s.execute();
+  assert.ok(s.run().throttle.rate > 2);
+  assert.ok(s.run().throttle.rate <= 4);
+});
+
+test("long Retry-After persists cooldown and adaptive rate without consuming attempts", async () => {
+  let limited = false;
+  const s = setup({
+    amounts: [100, 200],
+    update: async (context, success) => {
+      if (!limited) {
+        limited = true;
+        throw Object.assign(new Error("HTTP 429"), {
+          status: 429,
+          retryAtMs: 600000,
+        });
+      }
+      return success(context);
+    },
+  });
+  await assert.rejects(
+    s.execute(),
+    (error) =>
+      error instanceof ContinueProviderRun && error.afterSeconds === 300,
+  );
+  assert.equal(s.run().throttle.cooldownUntil, 600000);
+  assert.equal(s.run().attempts[0].count, 1);
+  await assert.rejects(s.execute(), ContinueProviderRun);
+  assert.equal(s.calls.length, 1);
+  s.clock.advance(600000);
+  await s.execute();
   assert.equal(s.run().status, "success");
-  await s.worker(message);
-  assert.equal(s.calls.length, 5);
+  assert.ok(s.calls.slice(1).every((call) => call.at >= 600000));
 });
 
-test("lost storage acknowledgement reuses saved results without fetching again", async () => {
-  const s = setup({ amounts: [100, 200] });
+test("time budget drains active requests and resumes without repeating saved outcomes", async () => {
+  const s = setup({
+    amounts: [100, 200, 300],
+    budgetMs: 1000,
+    update: async (context, success, clock) => {
+      await clock.sleep(context.amount === 100 ? 3000 : 50);
+      return success(context);
+    },
+  });
+  await assert.rejects(s.execute(), ContinueProviderRun);
+  assert.equal(s.saved.size, 2);
+  assert.equal(s.run().progress.completed, 2);
+  await s.execute();
+  assert.equal(s.calls.length, 3);
+  assert.equal(s.run().status, "success");
+  await s.execute();
+  assert.equal(s.calls.length, 3);
+});
+
+test("lost save acknowledgement reuses durable results and does not count twice", async () => {
+  const s = setup({ amounts: [100] });
   const save = s.store.saveOutcome;
   let fail = true;
   s.store.saveOutcome = async (...args) => {
@@ -221,24 +384,28 @@ test("lost storage acknowledgement reuses saved results without fetching again",
       throw new Error("Lost acknowledgement");
     }
   };
-  await assert.rejects(s.worker(message), /Lost acknowledgement/);
-  assert.equal(s.saved.size, 2);
-  await s.worker(message);
-  assert.equal(s.calls.length, 2);
-  assert.equal(s.run().quotesRetrieved, 2);
+  await assert.rejects(s.execute(), /Lost acknowledgement/);
+  await s.execute();
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.run().quotesRetrieved, 1);
 });
 
-test("attempt counts survive interruptions and never reset on redelivery", async () => {
+test("interrupted final attempts are failed without a fourth request", async () => {
   const s = setup({ amounts: [100] });
-  s.setRun({ attempts: { 0: { count: 3, error: "Interrupted HTTP 503" } } });
-  await s.worker(message);
+  s.setRun({ attempts: { 0: { count: 3, error: "HTTP 503" } } });
+  await s.execute();
   assert.equal(s.calls.length, 0);
   assert.equal(s.run().status, "failed");
-  assert.equal(s.saved.get(0).errors[0].message, "Interrupted HTTP 503");
 });
 
-test("messages cannot process another provider or accept old job payloads", async () => {
-  const s = setup();
+test("empty responses fail after three attempts and invalid messages cannot select another provider", async () => {
+  const s = setup({
+    amounts: [100],
+    update: async (context) => ({ ...context, quotes: [], errors: [] }),
+  });
+  await s.execute();
+  assert.equal(s.calls.length, 3);
+  assert.equal(s.run().status, "failed");
   await assert.rejects(
     s.worker({ ...message, provider: "Revolut" }),
     /Invalid/,
@@ -250,24 +417,4 @@ test("messages cannot process another provider or accept old job payloads", asyn
   assert.deepEqual(queueRetry(new ContinueProviderRun("next", 1)), {
     afterSeconds: 1,
   });
-});
-
-test("continuation inside a retrying batch preserves attempt limits and backoff", async () => {
-  const s = setup({
-    amounts: [100],
-    budgetMs: 1000,
-    update: async () => {
-      throw new Error("HTTP 503");
-    },
-  });
-  await assert.rejects(s.worker(message), ContinueProviderRun);
-  assert.equal(s.run().attempts[0].count, 1);
-  await assert.rejects(s.worker(message), ContinueProviderRun);
-  assert.equal(s.run().attempts[0].count, 2);
-  await s.worker(message);
-  assert.deepEqual(
-    s.calls.map((call) => call.at),
-    [1000, 6000, 16000],
-  );
-  assert.equal(s.run().status, "failed");
 });

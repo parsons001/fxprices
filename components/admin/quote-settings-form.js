@@ -130,6 +130,12 @@ function settingsForm(settings) {
         settings.providerRequestsPerSecond?.[provider] ?? 10,
       ]),
     ),
+    providerMaxConcurrency: Object.fromEntries(
+      PROVIDERS.map((provider) => [
+        provider,
+        settings.providerMaxConcurrency?.[provider] ?? 10,
+      ]),
+    ),
     quoteExclusions: settings.quoteExclusions.map((rule) => ({ ...rule })),
   };
 }
@@ -793,6 +799,7 @@ export default function QuoteSettingsForm({ settings }) {
       ),
       amounts: snapshot.amounts,
       providerRequestsPerSecond: snapshot.providerRequestsPerSecond,
+      providerMaxConcurrency: snapshot.providerMaxConcurrency,
       quoteExclusions: snapshot.quoteExclusions,
     };
 
@@ -879,29 +886,34 @@ export default function QuoteSettingsForm({ settings }) {
       <Card as="section" className="p-5 sm:p-6">
         <h2 className="font-semibold">Provider request rates</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Maximum quote requests started per second, per provider. Requests in
-          each batch run concurrently; retries use the same limit.
+          Requests start evenly at the configured rate. Concurrency limits
+          requests in flight independently. Rate limits temporarily slow the
+          provider; retries share the same limits.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           {PROVIDERS.map((provider) => (
-            <label key={provider} className="grid gap-1 text-sm font-medium">
-              {provider} requests per second
-              <input
-                type="number"
-                min="1"
-                max="100"
-                step="1"
-                className="h-10 rounded-md border bg-background px-3"
-                value={form.providerRequestsPerSecond[provider]}
-                onChange={(event) =>
-                  updateField(
-                    "providerRequestsPerSecond",
-                    provider,
-                    Number(event.target.value),
-                  )
-                }
-              />
-            </label>
+            <div key={provider} className="grid gap-3">
+              <h3 className="font-medium">{provider}</h3>
+              {[
+                ["providerRequestsPerSecond", "Requests per second"],
+                ["providerMaxConcurrency", "Maximum concurrent requests"],
+              ].map(([field, label]) => (
+                <label key={field} className="grid gap-1 text-sm">
+                  {label}
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    step="1"
+                    className="h-10 rounded-md border bg-background px-3"
+                    value={form[field][provider]}
+                    onChange={(event) =>
+                      updateField(field, provider, Number(event.target.value))
+                    }
+                  />
+                </label>
+              ))}
+            </div>
           ))}
         </div>
       </Card>

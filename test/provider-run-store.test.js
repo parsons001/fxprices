@@ -112,8 +112,11 @@ const db = {
     }
     return {
       async createIndex() {},
-      async findOne(filter) {
-        return copy(rows.find((row) => matches(row, filter)) ?? null);
+      async findOne(filter, options = {}) {
+        const found = rows.filter((row) => matches(row, filter));
+        if (options.sort?.throttleUpdatedAt)
+          found.sort((a, b) => b.throttleUpdatedAt - a.throttleUpdatedAt);
+        return copy(found[0] ?? null);
       },
       find(filter) {
         return {
@@ -190,6 +193,7 @@ test("provider run plans requests up front and snapshots the rate and context", 
   const run = await store.create("Wise", ["GB"], settings, "refresh");
   assert.equal(run.progress.total, 2);
   assert.equal(run.requestsPerSecond, 10);
+  assert.equal(run.maxConcurrentRequests, 10);
   assert.equal(run.provider, "Wise");
   assert.equal(collections.provider_runs.length, 1);
   assert.equal(Object.keys(collections).length, 1);
@@ -207,12 +211,17 @@ test("overlapping runs for the same provider cannot both claim; other providers 
 
 test("expired claims are recoverable without resetting attempts", async () => {
   const run = await claimed();
-  await store.recordAttempts(run, { 0: { count: 2 } });
+  await store.recordState(
+    run,
+    { 0: { count: 2 } },
+    { rate: 2, cooldownUntil: 10000 },
+  );
   collections.provider_runs[0].leaseUntil = new Date(0);
   const resumed = await store.claim(String(run._id), "Wise");
   assert.notEqual(resumed.token, run.token);
   assert.equal(resumed.attempts[0].count, 2);
-  await assert.rejects(store.recordAttempts(run, {}), /ownership/);
+  assert.equal(resumed.throttle.cooldownUntil, 10000);
+  await assert.rejects(store.recordState(run, {}, {}), /ownership/);
 });
 
 test("lost snapshot acknowledgement does not duplicate a saved response", async () => {
@@ -233,8 +242,11 @@ test("lost batch acknowledgement cannot increment progress twice", async () => {
   const run = await claimed();
   await store.saveOutcome(run, context, 0, outcome(), 1);
   failAfter = "provider_runs.updateOne";
-  await assert.rejects(store.completeBatch(run, [context], 0), /Lost write/);
-  await assert.rejects(store.completeBatch(run, [context], 0), /ownership/);
+  await assert.rejects(
+    store.checkpoint(run, [context], [outcome()]),
+    /Lost write/,
+  );
+  await store.checkpoint(run, [context], [outcome()]);
   const saved = await store.run(String(run._id));
   assert.equal(saved.progress.completed, 1);
   assert.equal(saved.quotesRetrieved, 1);
@@ -245,7 +257,11 @@ test("mixed outcomes persist batch context and failure reason, then finish parti
   let run = await claimed();
   await store.saveOutcome(run, context, 0, outcome(), 1);
   await store.saveOutcome(run, context, 1, outcome(true), 3);
-  run = await store.completeBatch(run, [context, context], 0);
+  run = await store.checkpoint(
+    run,
+    [context, context],
+    await store.outcomes(run, [context, context], 0),
+  );
   assert.equal(run.batches[0].status, "partial");
   assert.equal(run.batches[0].failures[0].reason, "HTTP 429");
   assert.equal(run.batches[0].failures[0].sourceCurrency, "GBP");
@@ -260,10 +276,41 @@ test("all failed outcomes finish failed; zero requests finish immediately", asyn
   let run = await claimed();
   await store.saveOutcome(run, context, 0, outcome(true), 3);
   await store.saveOutcome(run, context, 1, outcome(true), 3);
-  run = await store.completeBatch(run, [context, context], 0);
+  run = await store.checkpoint(
+    run,
+    [context, context],
+    await store.outcomes(run, [context, context], 0),
+  );
   await store.finish(run);
   assert.equal((await store.run(String(run._id))).status, "failed");
   const empty = await store.create("Wise", [], settings, "empty");
   assert.equal(empty.status, "success");
   assert.equal(empty.progress.total, 0);
+});
+
+test("new refreshes inherit the provider cooldown and reduced rate", async () => {
+  const first = await claimed();
+  await store.recordState(
+    first,
+    {},
+    { rate: 2, cooldownUntil: 600000, nextLaunchAt: 5000 },
+  );
+  await store.release(first);
+  const second = await store.create("Wise", ["GB"], settings, "next-refresh");
+  const next = await store.claim(String(second._id), "Wise");
+  assert.equal(next.throttle.rate, 2);
+  assert.equal(next.throttle.cooldownUntil, 600000);
+});
+
+test("checkpoints count out-of-order results without waiting for the first request", async () => {
+  const run = await claimed();
+  const saved = await store.checkpoint(
+    run,
+    [context, context],
+    [null, outcome()],
+  );
+  assert.equal(saved.progress.completed, 1);
+  assert.equal(saved.progress.pending, 1);
+  assert.equal(saved.quotesRetrieved, 1);
+  assert.equal(saved.batches[0].status, "running");
 });
