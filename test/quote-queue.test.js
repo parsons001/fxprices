@@ -24,22 +24,15 @@ test("one provider run publishes one message regardless of request count", async
     ],
   ]);
 });
-test("publish errors are recorded against the recoverable run", async () => {
-  let recorded;
+test("publish errors propagate so the run can be resumed", async () => {
   await assert.rejects(
     enqueueProviderRun(run, "generation", {
       publish: async () => {
         throw new Error("Queue unavailable");
       },
-      store: {
-        publishFailed: async (...args) => {
-          recorded = args;
-        },
-      },
     }),
     /Queue unavailable/,
   );
-  assert.deepEqual(recorded, [String(run._id), "Queue unavailable"]);
 });
 test("empty provider runs do not publish a message", async () => {
   await enqueueProviderRun({ ...run, progress: { pending: 0 } }, undefined, {

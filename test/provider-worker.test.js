@@ -77,7 +77,6 @@ function virtualClock() {
 function setup({
   amounts = [100, 200, 300, 400, 500],
   rate = 2,
-  concurrency = 2,
   update,
   budgetMs,
 } = {}) {
@@ -94,7 +93,6 @@ function setup({
     countries: ["GB"],
     configuration,
     requestsPerSecond: rate,
-    maxConcurrentRequests: concurrency,
     status: "queued",
     attempts: {},
     batches: [],
@@ -188,7 +186,6 @@ function setup({
 
 test("request starts are evenly spaced while slow requests overlap", async () => {
   const s = setup({
-    concurrency: 10,
     update: async (context, success, clock) => {
       await clock.sleep(2000);
       return success(context);
@@ -224,20 +221,36 @@ test("a slow request occupies one slot without blocking faster requests", async 
   assert.equal(s.run().quotesRetrieved, 5);
 });
 
-test("concurrency independently caps in-flight requests", async () => {
+test("configured rate starts requests evenly below the safety cap", async () => {
   const s = setup({
     rate: 10,
-    concurrency: 2,
     update: async (context, success, clock) => {
       await clock.sleep(1000);
       return success(context);
     },
   });
   await s.execute();
-  assert.equal(s.peak(), 2);
+  assert.equal(s.peak(), 5);
   assert.deepEqual(
     s.calls.map((call) => call.at),
-    [0, 100, 1000, 1100, 2000],
+    [0, 100, 200, 300, 400],
+  );
+});
+
+test("a fixed safety cap limits in-flight requests at high configured rates", async () => {
+  const s = setup({
+    amounts: Array.from({ length: 12 }, (_, i) => i + 1),
+    rate: 100,
+    update: async (context, success, clock) => {
+      await clock.sleep(1000);
+      return success(context);
+    },
+  });
+  await s.execute();
+  assert.equal(s.peak(), 10);
+  assert.deepEqual(
+    s.calls.map((call) => call.at),
+    [...Array.from({ length: 10 }, (_, i) => i * 10), 1000, 1010],
   );
 });
 
@@ -286,7 +299,6 @@ test("simultaneous 429s extend cooldown without repeated rate reductions", async
   let count = 0;
   const s = setup({
     rate: 10,
-    concurrency: 5,
     update: async (context, success, clock) => {
       const attempt = ++count;
       if (attempt <= 3) {

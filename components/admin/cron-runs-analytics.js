@@ -57,14 +57,13 @@ export default function CronRunsAnalytics({ runs }) {
           <div className="mt-4 grid gap-3 border-t pt-4 text-sm">
             <p className="text-muted-foreground">
               {run.countries.join(", ")} · Up to {run.requestsPerSecond}{" "}
-              requests/second · {run.maxConcurrentRequests} concurrent · Current
-              rate {run.throttle?.rate ?? run.requestsPerSecond}/second ·{" "}
+              requests/second · Current rate{" "}
+              {run.throttle?.rate ?? run.requestsPerSecond}/second ·{" "}
               {run.progress.succeeded} retrieved · {run.progress.pending}{" "}
               pending
               {run.durationMs !== null &&
                 ` · ${(run.durationMs / 1000).toFixed(1)} seconds`}
             </p>
-            {run.reason && <p className="text-red-800">{run.reason}</p>}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-muted/40">

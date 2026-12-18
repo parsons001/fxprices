@@ -193,7 +193,8 @@ test("provider run plans requests up front and snapshots the rate and context", 
   const run = await store.create("Wise", ["GB"], settings, "refresh");
   assert.equal(run.progress.total, 2);
   assert.equal(run.requestsPerSecond, 10);
-  assert.equal(run.maxConcurrentRequests, 10);
+  assert.equal(run.maxConcurrentRequests, undefined);
+  assert.equal(run.reason, undefined);
   assert.equal(run.provider, "Wise");
   assert.equal(collections.provider_runs.length, 1);
   assert.equal(Object.keys(collections).length, 1);
@@ -251,6 +252,7 @@ test("lost batch acknowledgement cannot increment progress twice", async () => {
   assert.equal(saved.progress.completed, 1);
   assert.equal(saved.quotesRetrieved, 1);
   assert.equal(saved.batches.length, 1);
+  assert.equal(saved.reason, undefined);
 });
 
 test("mixed outcomes persist batch context and failure reason, then finish partial", async () => {
