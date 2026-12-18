@@ -38,9 +38,8 @@ export default function ProviderRunDurationChart({ data }) {
     <Card className="p-5 sm:p-6">
       <h3 className="font-semibold">Provider time per run</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        Provider time runs from its first job starting to its last job
-        finishing, including gaps between jobs. Concurrent jobs are counted
-        once. Older runs without elapsed timing are shown as gaps.
+        Elapsed time from provider run creation to completion, including queue
+        waits and retry backoff. Active runs are shown as gaps.
       </p>
       <ChartContainer
         config={chartConfig}

@@ -36,10 +36,10 @@ test("Dashboard counts unique configured pairs across modes and countries", () =
   );
 });
 
-test("Dashboard counts saved quotes from every provider in the latest run", () => {
+test("Dashboard counts saved quotes in the latest provider run", () => {
   assert.equal(
     savedQuoteCountForRun({
-      totals: { quotes: { Wise: 5, Revolut: 3, Remitly: 2 } },
+      quotesRetrieved: 10,
     }),
     10,
   );

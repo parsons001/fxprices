@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sendQuotes } from "../lib/providers/wise/send/pricing.js";
-import { sendQuotes as revolutQuotes } from "../lib/providers/revolut/send/pricing.js";
-import { fetchSendData } from "../lib/providers/remitly/send/api.js";
+import { sendQuotes } from "../lib/jobs/providers/wise/send/pricing.js";
+import { sendQuotes as revolutQuotes } from "../lib/jobs/providers/revolut/send/pricing.js";
+import { fetchSendData } from "../lib/jobs/providers/remitly/send/api.js";
 import { alpha2ToAlpha3, alpha3ToAlpha2 } from "../lib/utils/country-codes.js";
 import { updateSend } from "../lib/quotes/update-send.js";
 import { snapshotDocument } from "../lib/quotes/quote-schema.js";

@@ -48,16 +48,16 @@ Currency sections include provider tables and markup charts. Revolut fees are de
 - `GET /api/convert`: latest saved snapshots; optional `senderCountry`, `sourceCurrency`, `currency` and `amount` filters. Add `days` to return saved history for that range. Read-only; requires a signed-in session.
 - `GET /api/convert/meta`: supported currencies and amounts; requires a signed-in session.
 - `POST /api/mcp`: OAuth-protected, read-only MCP server for inspecting both saved quote collections.
-- `GET /api/cron/update-quotes`: queues a refresh and returns HTTP 202 with `runId` and `statusUrl`. Requires `Authorization: Bearer <CRON_SECRET>`; missing or incorrect tokens return HTTP 401.
-- `GET /api/cron/runs/:runId`: returns refresh progress, saved quote counts and failures. Requires the same cron secret.
-- `POST /api/cron/runs/:runId`: resumes pending jobs for an existing run, without repeating completed jobs. Requires the same cron secret.
+- `GET /api/cron/update-quotes`: creates three provider runs and returns HTTP 202 with a shared `refreshId` and a `runs` array containing each provider’s `runId` and `statusUrl`. Requires `Authorization: Bearer <CRON_SECRET>`; missing or incorrect tokens return HTTP 401.
+- `GET /api/cron/runs/:runId`: returns one provider run’s planned request count, batch progress, saved quote count and failure reasons. Requires the same cron secret.
+- `POST /api/cron/runs/:runId`: republishes an unfinished provider run, reusing saved responses and batch checkpoints. Requires the same cron secret.
 - `GET /api/quotes/live`: fetches the same conversion and bank-transfer quotes without saving them. Uses the same filters and authorization as the cron endpoint and returns the quote results in the response.
 - `app/page.js`: loads saved results on the server.
 - `components/`: converter filters, tables, notes and charts.
 - `lib/db/quote-store.js`: MongoDB snapshot reads.
 - `lib/db/quote-metrics.js`: all-time quote counts.
 - `lib/quotes/update-conversion.js` and `update-send.js`: select providers and fetch their results.
-- `lib/providers/revolut/conversion/pricing.js`: Revolut conversion and paid-plan calculations.
+- `lib/jobs/providers/revolut/conversion/pricing.js`: Revolut conversion and paid-plan calculations.
 
 MCP clients connect to `https://<deployed-host>/api/mcp` using Streamable HTTP and OAuth 2.1 authorization-code flow with PKCE. Authorization uses the existing FX Compare sign-in and requires user consent for the `mcp:read` scope. OAuth discovery, protected-resource metadata, and dynamic client registration are enabled for MCP clients. `get_quote_database_overview` returns raw observation counts and date ranges by market. `list_quote_snapshots` returns paginated daily UTC averages from `conversion_snapshots` and `send_snapshots`, with country, currency, amount and date filters. Daily averages are grouped by market, provider and plan; each market/day record includes the average mid-market benchmark rate, and each quote includes its average provider rate, fee, recipient amount, and observation count. Results are cached for one hour. Pagination is capped at 100 daily records per page. The tools are read-only and cannot modify the database.
 
@@ -67,7 +67,7 @@ The Dashboard sidebar's ChatGPT card copies the MCP endpoint URL for adding FX C
 
 ## Vercel deployment
 
-Set `MONGODB_URI`, `MONGODB_DB` and `CRON_SECRET` in the deployment environment (or `.env.local` for local development). Standalone MongoDB is supported. The client sets `retryWrites: false`, and quote jobs use individually atomic, repeatable writes rather than multi-document transactions. `CRON_SECRET` protects quote updates. MCP authorization uses the Better Auth configuration above; OAuth clients discover endpoints from the OAuth metadata routes and use the registered `mcp:read` scope. No Vercel cron schedule is configured.
+Set `MONGODB_URI`, `MONGODB_DB` and `CRON_SECRET` in the deployment environment (or `.env.local` for local development). Standalone MongoDB is supported. The client sets `retryWrites: false`, and provider runs use individually atomic, repeatable writes rather than multi-document transactions. `CRON_SECRET` protects quote updates. MCP authorization uses the Better Auth configuration above; OAuth clients discover endpoints from the OAuth metadata routes and use the registered `mcp:read` scope. No Vercel cron schedule is configured.
 
 Create the provider-aware snapshot indexes once per database before deployment:
 
@@ -77,17 +77,25 @@ node --env-file=.env.local scripts/ensure-quote-indexes.js
 
 In deployment environments where MongoDB variables are already set, omit `--env-file=.env.local`. Index creation can increase database load while it runs.
 
-The refresh uses `@vercel/queue`. Deploy `vercel.json` with the private `quote-refresh-wise`, `quote-refresh-revolut` and `quote-refresh-remitly` queue consumers. Vercel supplies queue authentication in deployed functions. For local queue development, link the project with `vercel link`, pull credentials with `vercel env pull`, then use `npm run dev`. See [Vercel Queues setup](https://vercel.com/docs/queues/quickstart).
+The refresh uses `@vercel/queue`. Deploy `vercel.json` with the `provider-refresh-wise`, `provider-refresh-revolut` and `provider-refresh-remitly` topics. Each topic has one concurrent consumer. Vercel supplies queue authentication in deployed functions. For local queue development, link the project with `vercel link`, pull credentials with `vercel env pull`, then use `npm run dev`. See [Vercel Queues setup](https://vercel.com/docs/queues/quickstart).
 
-The trigger first stores a run and configuration snapshot, then creates jobs with deterministic IDs before publishing per-provider chunks of up to 100 queue messages concurrently. Retryable message-level publish failures get up to two short-backoff retries; other publish errors surface so the run can be resumed. If job creation is interrupted, resuming the run fills in missing jobs without resetting existing ones. Each queue message covers one sender country, one provider and one currency pair, including all configured amounts for both Send and Convert where supported. Each message processes one request at a time. Workers reuse configuration across requests and mark a run as running on its first successfully claimed job. Requests retain their 25-second timeout; workers have a 300-second limit and stop starting requests after 180 seconds. Unfinished country/provider/pair jobs retry, skipping completed requests. The trigger retains its 300-second limit, but does not wait for provider requests.
+Each refresh creates one `provider_runs` document and one queue message for each provider. The run stores its provider, countries, configuration snapshot, configured request rate, upfront request count, progress and batch outcomes. A shared refresh ID groups the three providers’ historical snapshots. A configured request is one mode/country/currency pair/amount for one provider; returned plan prices are counted separately in `quotesRetrieved`.
 
-Vercel limits each provider's in-flight messages using `maxConcurrency` in `vercel.json`: 10 for Wise, 10 for Revolut and 5 for Remitly. These limits apply per consumer group, not globally across deployments or regions. Old and new deployments can process messages at the same time and temporarily exceed the combined provider limit. Existing messages continue on their original deployment. Job leases still expire after 180 seconds, allowing recovery after a worker is killed.
+Configure `providerRequestsPerSecond` in admin quote settings. Defaults are `{ "Wise": 10, "Revolut": 10, "Remitly": 10 }`, with integer limits from 1 to 100. The worker processes concurrent batches of that size, separated by at least one second between launches. Slow requests and backoff reduce throughput below this ceiling. Failed requests alone retry after 5 and 10 seconds, for three attempts total. Successful responses are saved immediately, even while other requests in the batch are still running. Final failures are saved with the request context and reason. Each completed batch records `success`, `partial` or `failed` and advances the provider run’s counters. The run finishes `success` if every request succeeded, `partial` if some succeeded, or `failed` if none succeeded.
 
-Timeouts, network failures, HTTP 408/429 and HTTP 5xx responses retry with 10/20/40-second delays, up to four provider attempts. Other provider failures are recorded immediately. Provider results are saved on the job before snapshot storage; storage retries reuse the same saved result. Every provider request has its own `quote_jobs` document, status, attempts, timestamps and error details. Snapshots use a fixed ID derived from the job ID. Each run atomically records completed job IDs alongside its counter changes, so replaying an interrupted completion cannot count a job twice. The job becomes terminal only after snapshot storage and run updates succeed. These writes can become visible separately during recovery; they do not require a transaction. A failed or retrying provider never prevents another provider from saving its results. Duplicate delivery cannot duplicate snapshots or counts. All-time totals combine the baseline snapshot counter with the per-run counts; snapshots counted on a run are excluded from baseline counter initialization. Provider timings in run summaries describe final outcomes, including queue gaps between requests; individual attempt counts and last retry errors are retained in `quote_jobs`.
+Provider runs have a 330-second lease and a unique running-provider index, preventing overlapping refreshes from multiplying the request rate. Each worker invocation has a 300-second function limit and checkpoints unfinished batches after its 150-second work budget. Large runs continue through redelivery of the same message. Snapshot IDs derive from the provider run and request index; a completed batch advances its cursor and counters in one atomic write. Duplicate deliveries skip saved responses and completed batches. Attempt counts are persisted before network calls, so interruptions cannot reset the three-attempt limit. No per-quote job collection or old message format is used.
 
-The admin run page refreshes every ten seconds while visible, including when it is waiting for a new run. It shows separate active (queued, running, retrying) and recently completed (succeeded, failed) job lists, with provider/run filters and pagination through the full job history. `progress.completed` includes successful and failed terminal provider jobs; `progress.failed` is the failed subset, and `progress.pending` includes queued, running and retrying jobs. Snapshot counts advance immediately when each provider job finishes. Comparison pages assemble read-only market views from independently saved provider snapshots; they never wait for all providers to complete. Historical comparisons group provider results from the same run, while quote rows retain their own fetch timestamps. At most 200 failure details are included in run summaries, with the full count in `totals.failures` and individual results retained in `quote_jobs`.
+Provider-run counters update after each batch; snapshots become readable as each response is saved. The admin page displays provider rates, request progress, returned quote counts, batch statuses and contextual error reasons, refreshing every ten seconds while visible. All-time quote counts are calculated from saved snapshots, independently of run history.
 
-Worker infrastructure and storage errors retry until message retention expires (24 hours by default). Publishing attempts every batch before reporting any failures; failed publication is recovered using the resume endpoint. If publishing fails, the trigger returns HTTP 503 with the saved `runId` when available. Use the run's resume endpoint after correcting the problem; the same endpoint recovers pending jobs after retention expiry. Repeatedly calling the start endpoint creates separate refresh runs. Completed runs are immutable; resume does not re-fetch their failed providers.
+Publishing errors return HTTP 503 with an outcome for every provider and a resume URL for each created run. Other providers are still queued. POST to a run’s resume URL to recover a publishing failure or expired queue message. Infrastructure/storage interruptions redeliver unfinished runs and reuse saved responses. Terminal runs are not reopened; start a new refresh to try their failed requests again.
+
+This is a fresh provider-run architecture. There is no migration or compatibility path for old queue messages. After deploying the new consumers and stopping old workers, remove the obsolete run collections with:
+
+```sh
+node --env-file=.env.local scripts/reset-quote-run-history.js
+```
+
+The cleanup drops only `quote_jobs`, `cron_runs` and the unused `quote_metrics` counters. It preserves quote snapshots, settings and the new provider runs.
 
 Trigger a database update or fetch quotes without saving with the secret set in your shell environment:
 
@@ -96,7 +104,7 @@ curl --header "Authorization: Bearer $CRON_SECRET" https://your-app.example/api/
 curl --header "Authorization: Bearer $CRON_SECRET" https://your-app.example/api/quotes/live
 ```
 
-Poll or resume using the ID returned by the trigger:
+Poll or resume using a provider run ID from the trigger’s `runs` array:
 
 ```sh
 curl --header "Authorization: Bearer $CRON_SECRET" "https://your-app.example/api/cron/runs/$RUN_ID"
@@ -115,7 +123,7 @@ Dashboard quote comparisons are cached for 30 minutes. All-time counts are read 
 
 `/send` reuses the Convert filters, Graph/Table views, quote-date selection and hourly/daily chart aggregation. It reads only `send_snapshots` in MongoDB. `/api/send` and `/api/send/meta` require a signed-in session and provide read-only saved results and metadata. Add `days` to `/api/send` to return saved history for that range. No live provider requests are made when either page loads.
 
-The bearer-protected `/api/cron/update-quotes` queues updates for both Convert and Send. Its HTTP 202 response confirms acceptance, not completion; inspect `statusUrl` for results and explicit provider errors. There is no automatic Vercel schedule.
+The bearer-protected `/api/cron/update-quotes` queues updates for both Convert and Send. Its HTTP 202 response confirms acceptance, not completion; inspect each provider’s `statusUrl` for results and explicit provider errors. There is no automatic Vercel schedule.
 
 Send uses Wise `gateway/v1/price` with `BALANCE` funding and `BANK_TRANSFER` payout. Revolut uses `api/remittance/routes`, selecting `BANK` and the API's plan fees. Remitly uses the public `graphql-public` endpoint's `MarketingCalculatorEstimate` operation for its bank-deposit estimate; it is available only in Send. Source amounts use major source-currency units. Revolut received amounts deduct the API total fee from the source-currency budget before applying the quoted rate. No conversion-plan fee estimates are reused for transfers.
 
@@ -141,8 +149,8 @@ Snapshot quotes contain `provider`, `plan`, `rate`, `displayedFee`, `sourceAmoun
 - `lib/api/`: shared API handlers and metadata responses.
 - `lib/config/`: supported currencies, amounts and countries.
 - `lib/db/`: MongoDB access and snapshot stores.
-- `lib/jobs/`: job planning, provider limits, queue publishing and workers.
-- `lib/providers/`: Wise, Revolut and Remitly fetching and Revolut plan calculations.
+- `lib/jobs/`: job planning, queue publishing, workers and provider implementations.
+- `lib/jobs/providers/`: Wise, Revolut and Remitly fetching and Revolut plan calculations.
 - `lib/quotes/`: filters, fee comparisons, snapshots and update summaries.
 - `lib/charts/`: history aggregation and CSV exports.
 - `lib/utils/`: formatting and CSS class helpers.
@@ -153,7 +161,7 @@ Snapshot quotes contain `provider`, `plan`, `rate`, `displayedFee`, `sourceAmoun
 Provider code is grouped by mode, with the same three files in each folder:
 
 ```text
-lib/providers/
+lib/jobs/providers/
   wise/
     send/          index.js  api.js  pricing.js
     conversion/    index.js  api.js  pricing.js
@@ -176,7 +184,7 @@ Shared helpers handle HTTP requests, request timing and the fixed-budget calcula
 
 The provider files return quotes; they do not manage queues or write to MongoDB. `lib/quotes/update-conversion.js` and `update-send.js` select providers and apply exclusions.
 
-For background execution, follow `app/api/cron/update-quotes/route.js` → `lib/jobs/quote-queue.js` → `quote-worker.js`. `lib/jobs/quote-job-store.js` records job progress and saves results. Provider update analytics, including previous runs and queue job status, are in `app/admin/cron-runs/page.js` and `components/admin/cron-runs-analytics.js`.
+For background execution, follow `app/api/cron/update-quotes/route.js` → `lib/jobs/quote-queue.js` → `quote-worker.js`. `lib/jobs/provider-run-store.js` records provider and batch progress and saves each response. `lib/jobs/quote-plan.js` expands settings into provider requests. Provider update analytics, including previous provider runs and batch status, are in `app/admin/cron-runs/page.js` and `components/admin/cron-runs-analytics.js`.
 
 ### Quote exclusions
 

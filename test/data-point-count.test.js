@@ -1,18 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-
-// Simulate another server process updating the persisted counter.
-let dataPoints = 100;
-let metricExists = true;
-let initializationScans = 0;
 let latestPipeline;
-let queuedDataPoints = 0;
 const latestFilters = [];
 let latestFindFilter;
 let recentSnapshots = [];
 let fallbackSnapshots = new Map();
+let dataPoints = 100;
 const db = {
-  collection(name) {
+  collection() {
     return {
       find(filter) {
         latestFindFilter = filter;
@@ -26,54 +21,20 @@ const db = {
         };
       },
       async findOne(filter, options) {
-        if (name === "quote_metrics")
-          return metricExists ? { dataPoints } : null;
         latestFilters.push(filter);
         assert.deepEqual(options, { sort: { fetchedAt: -1, _id: -1 } });
         return fallbackSnapshots.get(JSON.stringify(filter)) ?? null;
       },
       aggregate(pipeline) {
-        if (name === "cron_runs")
-          return { toArray: async () => [{ dataPoints: queuedDataPoints }] };
-        initializationScans++;
         latestPipeline = pipeline;
-        return { toArray: async () => [] };
-      },
-      async updateOne(filter, update) {
-        assert.equal(name, "quote_metrics");
-        dataPoints = update.$setOnInsert.dataPoints;
-        metricExists = true;
+        return { toArray: async () => [{ dataPoints }] };
       },
     };
   },
 };
 globalThis.fxMongo = { connection: Promise.resolve({ db: () => db }) };
 const { createQuoteStore } = await import("../lib/db/quote-store.js");
-const { initializeQuoteDataPoints, readQuoteDataPoints } =
-  await import("../lib/db/quote-metrics.js");
-
-test("all-time count reads updated database values after initialization", async (t) => {
-  const previousUri = process.env.MONGODB_URI;
-  process.env.MONGODB_URI = "mongodb://unused";
-  t.after(() => {
-    if (previousUri === undefined) delete process.env.MONGODB_URI;
-    else process.env.MONGODB_URI = previousUri;
-  });
-  await initializeQuoteDataPoints("fresh_count_test");
-  assert.equal(await readQuoteDataPoints("fresh_count_test"), 100);
-  dataPoints = 125;
-  assert.equal(await readQuoteDataPoints("fresh_count_test"), 125);
-});
-
-test("reading all-time count does not initialize by scanning snapshots", async (t) => {
-  const previousUri = process.env.MONGODB_URI;
-  process.env.MONGODB_URI = "mongodb://unused";
-  t.after(() => {
-    if (previousUri === undefined) delete process.env.MONGODB_URI;
-    else process.env.MONGODB_URI = previousUri;
-  });
-  assert.equal(await readQuoteDataPoints("cached_count_test"), 125);
-});
+const { readQuoteDataPoints } = await import("../lib/db/quote-metrics.js");
 
 test("latest snapshot markets fall back to indexed point lookups", async (t) => {
   const previousUri = process.env.MONGODB_URI;
@@ -211,51 +172,22 @@ test("latest snapshot lookup requires an explicit market list", async (t) => {
   assert.deepEqual(await store.latest({ markets: [] }), []);
 });
 
-test("all-time count adds queue run totals to the baseline counter", async (t) => {
+test("all-time quote count reads snapshots independently of run history", async (t) => {
   const previous = process.env.MONGODB_URI;
   process.env.MONGODB_URI = "mongodb://unused";
   t.after(() => {
     if (previous === undefined) delete process.env.MONGODB_URI;
     else process.env.MONGODB_URI = previous;
   });
-  queuedDataPoints = 12;
-  await initializeQuoteDataPoints("queued_count_test");
-  assert.equal(await readQuoteDataPoints("queued_count_test"), 137);
-  assert.equal(dataPoints, 125);
-});
-
-test("all-time count reinitializes if the persisted counter is removed", async (t) => {
-  const previous = process.env.MONGODB_URI;
-  process.env.MONGODB_URI = "mongodb://unused";
-  t.after(() => {
-    if (previous === undefined) delete process.env.MONGODB_URI;
-    else process.env.MONGODB_URI = previous;
-    metricExists = true;
-    dataPoints = 125;
-    queuedDataPoints = 0;
-  });
-  await initializeQuoteDataPoints("removed_count_test");
-  assert.equal(await readQuoteDataPoints("removed_count_test"), 137);
-  metricExists = false;
-  await initializeQuoteDataPoints("removed_count_test");
-  assert.equal(await readQuoteDataPoints("removed_count_test"), 12);
-});
-
-test("concurrent count initialization shares a single scan", async (t) => {
-  const previous = process.env.MONGODB_URI;
-  process.env.MONGODB_URI = "mongodb://unused";
-  metricExists = false;
-  initializationScans = 0;
-  t.after(() => {
-    if (previous === undefined) delete process.env.MONGODB_URI;
-    else process.env.MONGODB_URI = previous;
-    metricExists = true;
-    dataPoints = 125;
-  });
-  await Promise.all([
-    initializeQuoteDataPoints("concurrent_count_test"),
-    initializeQuoteDataPoints("concurrent_count_test"),
+  assert.equal(await readQuoteDataPoints("conversion_snapshots"), 100);
+  dataPoints = 125;
+  assert.equal(await readQuoteDataPoints("conversion_snapshots"), 125);
+  assert.deepEqual(latestPipeline, [
+    {
+      $group: {
+        _id: null,
+        dataPoints: { $sum: { $size: { $ifNull: ["$quotes", []] } } },
+      },
+    },
   ]);
-  assert.equal(await readQuoteDataPoints("concurrent_count_test"), 0);
-  assert.equal(initializationScans, 1);
 });

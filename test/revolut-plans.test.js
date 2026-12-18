@@ -1,10 +1,10 @@
-import { fixedBudgetQuote } from "../lib/providers/shared/fixed-budget.js";
+import { fixedBudgetQuote } from "../lib/jobs/providers/shared/fixed-budget.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   estimatePaidPlans,
   liveRevolutQuote,
-} from "../lib/providers/revolut/conversion/pricing.js";
+} from "../lib/jobs/providers/revolut/conversion/pricing.js";
 const quote = (amountGbp, weekend = false, usedAllowanceGbp = 0) =>
   estimatePaidPlans({
     amountGbp,

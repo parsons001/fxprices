@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trackProviderRequest } from "../lib/providers/shared/track-request.js";
+import { trackProviderRequest } from "../lib/jobs/providers/shared/track-request.js";
 
 test("provider timings cover successful quote fetching", async () => {
   const result = await trackProviderRequest("Wise", async () => {
@@ -26,4 +26,12 @@ test("provider failures return timed error details without rejecting", async () 
   assert.ok(result.durationMs >= 0);
   assert.equal(result.error, "Quote unavailable (HTTP 503)");
   assert.deepEqual(result.quotes, []);
+});
+
+test("non-transient provider errors are also retryable", async () => {
+  const result = await trackProviderRequest("Wise", async () => {
+    throw Object.assign(new Error("Forbidden"), { status: 403 });
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(result.retryable, true);
 });

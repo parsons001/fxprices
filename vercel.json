@@ -5,8 +5,8 @@
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",
-          "topic": "quote-refresh-wise",
-          "maxConcurrency": 10
+          "topic": "provider-refresh-wise",
+          "maxConcurrency": 1
         }
       ]
     },
@@ -14,8 +14,8 @@
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",
-          "topic": "quote-refresh-revolut",
-          "maxConcurrency": 10
+          "topic": "provider-refresh-revolut",
+          "maxConcurrency": 1
         }
       ]
     },
@@ -23,8 +23,8 @@
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",
-          "topic": "quote-refresh-remitly",
-          "maxConcurrency": 5
+          "topic": "provider-refresh-remitly",
+          "maxConcurrency": 1
         }
       ]
     }

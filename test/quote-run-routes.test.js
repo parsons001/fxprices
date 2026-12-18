@@ -5,7 +5,7 @@ import {
   GET as status,
   POST as resume,
 } from "../app/api/cron/runs/[runId]/route.js";
-import { quoteJobStore } from "../lib/jobs/quote-job-store.js";
+import { providerRunStore } from "../lib/jobs/provider-run-store.js";
 
 function authorize(t) {
   const previous = process.env.CRON_SECRET;
@@ -41,12 +41,13 @@ test("start rejects unsupported countries before creating a run", async (t) => {
 });
 
 test("status exposes progress but omits the saved configuration", async (t) => {
-  t.mock.method(quoteJobStore, "run", async () => ({
+  t.mock.method(providerRunStore, "run", async () => ({
     _id: "id",
     configuration: { private: "not for responses" },
     status: "running",
     progress: { total: 5, completed: 2, pending: 3, failed: 1 },
-    providerStats: {},
+    token: "private-token",
+    attempts: {},
   }));
   const response = await status(
     new Request("https://example.com", { headers: authorize(t) }),
@@ -55,13 +56,13 @@ test("status exposes progress but omits the saved configuration", async (t) => {
   const body = await response.json();
   assert.equal(body.progress.pending, 3);
   assert.equal(body.configuration, undefined);
-  assert.equal(body.providerStats, undefined);
+  assert.equal(body.token, undefined);
+  assert.equal(body.attempts, undefined);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
 test("completed runs do not enqueue more work on resume", async (t) => {
-  t.mock.method(quoteJobStore, "pendingJobs", async () => []);
-  t.mock.method(quoteJobStore, "run", async () => ({
+  t.mock.method(providerRunStore, "run", async () => ({
     status: "partial",
     progress: { pending: 0 },
   }));

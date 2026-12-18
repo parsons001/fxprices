@@ -12,7 +12,7 @@ import {
 import { conversionStore } from "../../lib/db/quote-store.js";
 import { sendStore } from "../../lib/db/send-store.js";
 import { readQuoteDataPoints } from "../../lib/db/quote-metrics.js";
-import { cronRunStore } from "../../lib/db/cron-run-store.js";
+import { providerRunStore } from "../../lib/jobs/provider-run-store.js";
 import { getCurrencySettings } from "../../lib/config/currencies.js";
 import { senderConfig } from "../../lib/config/sender-countries.js";
 import { currencyPairsForCountry } from "../../lib/config/currency-pairs.js";
@@ -39,7 +39,11 @@ const getOverviewData = unstable_cache(
     return Promise.all([
       Promise.all([
         conversionStore.latest({ senderCountry, sourceCurrency, markets }),
-        sendStore.latest({senderCountry, sourceCurrency, markets: sendMarkets }),
+        sendStore.latest({
+          senderCountry,
+          sourceCurrency,
+          markets: sendMarkets,
+        }),
       ]),
       Promise.all([
         conversionStore.nearestSnapshot({
@@ -99,7 +103,7 @@ export default async function DashboardPage({ searchParams = {} }) {
     await Promise.all([
       readQuoteDataPoints("conversion_snapshots"),
       readQuoteDataPoints("send_snapshots"),
-      cronRunStore.latest(1),
+      providerRunStore.latest(1),
     ]);
   const snapshots = conversionSnapshots.filter(
     (snapshot) => snapshot.amount === Number(selectedAmount),
@@ -142,7 +146,7 @@ export default async function DashboardPage({ searchParams = {} }) {
             Icon={Layers3}
           />
           <SummaryCard
-            label="Last run data points"
+            label="Last provider run data points"
             value={
               lastRunDataPoints === null
                 ? "No runs"
@@ -150,7 +154,7 @@ export default async function DashboardPage({ searchParams = {} }) {
             }
             detail={
               lastRun
-                ? "Saved quotes across all providers"
+                ? `Saved quotes for ${lastRun.provider}`
                 : "No quote updates recorded yet"
             }
             Icon={Database}
