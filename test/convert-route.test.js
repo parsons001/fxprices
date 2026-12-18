@@ -1,15 +1,12 @@
-import {
-  conversionStore,
-  conversionDocument,
-} from "../lib/db/conversion-store.js";
+import { snapshotDocument } from "../lib/quotes/quote-schema.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchAndStoreConversion } from "../lib/quotes/update-conversion.js";
+import { updateConversion } from "../lib/quotes/update-conversion.js";
 import { quoteMetadata } from "../lib/api/quote-metadata.js";
 import { markupFor, formatPct, trueCost } from "../lib/utils/format.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";
 
-test("Conversion metadata and validation remain compatible", async () => {
+test("Conversion metadata remains compatible", async () => {
   const meta = await (
     await quoteMetadata(undefined, getTestCurrencySettings)
   ).json();
@@ -31,7 +28,7 @@ test("Conversion metadata and validation remain compatible", async () => {
       new Request("http://localhost/api/convert/meta?senderCountry=IE"),
       async () => ({
         amounts: [100],
-        currencyPairs: {
+        convertCurrencyPairs: {
           GB: [{ sourceCurrency: "GBP", currency: "USD" }],
           IE: [{ sourceCurrency: "EUR", currency: "EUR" }],
         },
@@ -46,11 +43,11 @@ test("Conversion metadata and validation remain compatible", async () => {
     ),
     async () => ({
       amounts: [100],
-      currencyPairs: {
+      convertCurrencyPairs: {
         GB: [{ sourceCurrency: "GBP", currency: "EUR" }],
         IE: [{ sourceCurrency: "EUR", currency: "GBP" }],
       },
-      sendCurrencyPairs: {
+      internationalPaymentsCurrencyPairs: {
         GB: [{ sourceCurrency: "GBP", currency: "NGN" }],
         IE: [],
       },
@@ -60,14 +57,9 @@ test("Conversion metadata and validation remain compatible", async () => {
   const sendMeta = await sendMetadata.json();
   assert.ok(sendMeta.currencies.includes("NGN"));
   assert.ok(!meta.currencies.includes("NGN"));
-  const response = await fetchAndStoreConversion(
-    new Request("http://localhost/api/convert?currency=INVALID"),
-    getTestCurrencySettings,
-  );
-  assert.equal(response.status, 400);
 });
 
-test("Metadata and quote ingestion return service unavailable when settings fail", async () => {
+test("Metadata returns service unavailable when settings fail", async () => {
   const unavailable = async () => {
     throw new Error("Private quote settings detail");
   };
@@ -77,55 +69,9 @@ test("Metadata and quote ingestion return service unavailable when settings fail
     (await metadata.json()).error,
     "Quote configuration is unavailable.",
   );
-
-  const response = await fetchAndStoreConversion(
-    new Request("http://localhost/api/convert"),
-    unavailable,
-  );
-  assert.equal(response.status, 503);
-  assert.equal(
-    (await response.json()).error,
-    "Quote configuration is unavailable.",
-  );
 });
 
-test("Conversion ingestion defaults to a configured amount", async (t) => {
-  t.mock.method(conversionStore, "save", async () => "snapshot-id");
-  t.mock.method(globalThis, "fetch", async (url) => {
-    const parsed = new URL(url);
-    if (parsed.hostname === "wise.com") {
-      assert.equal(parsed.searchParams.get("sourceAmount"), "250");
-      return Response.json([
-        {
-          payInMethod: "BALANCE",
-          payOutMethod: "BALANCE",
-          sourceCcy: "GBP",
-          targetCcy: "EUR",
-          midRate: 1.2,
-          targetAmount: 300,
-          total: 0,
-          sourceAmount: 250,
-        },
-      ]);
-    }
-    return Response.json({}, { status: 503 });
-  });
-  const settings = await getTestCurrencySettings();
-  const response = await fetchAndStoreConversion(
-    new Request("http://localhost/api/convert?currency=EUR"),
-    async () => ({ ...settings, amounts: [250, 500] }),
-  );
-  const result = await response.json();
-  assert.equal(result.amount, 250);
-  assert.equal(result.quotes[0].provider, "Wise");
-});
-
-test("Route preserves fixed-budget calculations and partial provider failures", async (t) => {
-  const saved = [];
-  t.mock.method(conversionStore, "save", async (result) => {
-    saved.push(conversionDocument(result));
-    return "snapshot-id";
-  });
+test("Conversion preserves fixed-budget calculations and partial provider failures", async (t) => {
   let wiseUnavailable = false;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(options.cache, "no-store");
@@ -166,13 +112,16 @@ test("Route preserves fixed-budget calculations and partial provider failures", 
       ],
     });
   });
-  const request = () =>
-    new Request("http://localhost/api/convert?amount=50000&currency=EUR");
   const settings = await getTestCurrencySettings();
-  const settingsProvider = async () => ({ ...settings, amounts: [50000] });
-  const data = await (
-    await fetchAndStoreConversion(request(), settingsProvider)
-  ).json();
+  const context = {
+    amount: 50000,
+    currency: "EUR",
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    settings: { ...settings, amounts: [50000] },
+  };
+  const data = await updateConversion(context);
+  const snapshot = snapshotDocument(data);
   const standard = data.quotes.find((quote) => quote.planId === "STANDARD");
   assert.equal(standard.sourceAmount, 50000);
   assert.equal(standard.receivedAmount, 59718);
@@ -184,7 +133,7 @@ test("Route preserves fixed-budget calculations and partial provider failures", 
   assert.equal(
     formatPct(
       markupFor(
-        saved[0].quotes.find((q) => q.plan === "STANDARD"),
+        snapshot.quotes.find((q) => q.plan === "STANDARD"),
         1.2,
       ),
     ),
@@ -194,31 +143,23 @@ test("Route preserves fixed-budget calculations and partial provider failures", 
   assert.equal(trueCost(-1, 50000), 500);
   assert.equal(trueCost(null, 100), null);
   assert.equal(data.quotes.length, 6);
-  assert.equal(data.storage.saved, true);
   assert.equal(
     markupFor(
-      saved[0].quotes.find((q) => q.plan === "STANDARD"),
+      snapshot.quotes.find((q) => q.plan === "STANDARD"),
       1.2,
     ).toFixed(2),
     "-0.47",
   );
-  assert.ok(saved[0].fetchedAt instanceof Date);
+  assert.ok(snapshot.fetchedAt instanceof Date);
   wiseUnavailable = true;
-  const partial = await (
-    await fetchAndStoreConversion(request(), settingsProvider)
-  ).json();
+  const partial = await updateConversion(context);
+  const partialSnapshot = snapshotDocument(partial);
   assert.equal(partial.quotes.length, 5);
-  assert.equal(saved[1].midMarketRate, null);
-  assert.equal(markupFor(saved[1].quotes[0], saved[1].midMarketRate), null);
-  t.mock.method(conversionStore, "save", async () => {
-    throw new Error("private connection details");
-  });
-  const unsaved = await (
-    await fetchAndStoreConversion(request(), settingsProvider)
-  ).json();
-  assert.equal(unsaved.storage.saved, false);
-  assert.equal(unsaved.quotes.length, 5);
-  assert.ok(!JSON.stringify(unsaved).includes("private connection details"));
+  assert.equal(partialSnapshot.midMarketRate, null);
+  assert.equal(
+    markupFor(partialSnapshot.quotes[0], partialSnapshot.midMarketRate),
+    null,
+  );
   assert.equal(partial.errors[0].provider, "Wise");
   assert.deepEqual(
     partial.providerResults.map(({ provider, status, durationMs }) => ({

@@ -4,7 +4,7 @@ import CronRunsAnalytics from "../../../components/admin/cron-runs-analytics.js"
 import AdminSectionNavigation from "../../../components/admin/admin-section-navigation.js";
 import PageHeading from "../../../components/layout/page-heading.js";
 import RefreshActiveRuns from "../../../components/admin/refresh-active-runs.js";
-import { quoteJobStore } from "../../../lib/db/quote-job-store.js";
+import { quoteJobStore } from "../../../lib/jobs/quote-job-store.js";
 
 export const metadata = { title: "Provider updates" };
 export const dynamic = "force-dynamic";

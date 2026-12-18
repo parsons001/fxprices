@@ -4,9 +4,8 @@ import { sendQuotes } from "../lib/providers/wise/send/pricing.js";
 import { sendQuotes as revolutQuotes } from "../lib/providers/revolut/send/pricing.js";
 import { fetchSendData } from "../lib/providers/remitly/send/api.js";
 import { alpha2ToAlpha3, alpha3ToAlpha2 } from "../lib/utils/country-codes.js";
-import { fetchAndStoreSend } from "../lib/quotes/update-send.js";
-import { sendStore } from "../lib/db/send-store.js";
-import { conversionDocument } from "../lib/db/conversion-store.js";
+import { updateSend } from "../lib/quotes/update-send.js";
+import { snapshotDocument } from "../lib/quotes/quote-schema.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";
 
 const wiseSendQuotes = (data, currency, sourceCurrency) =>
@@ -234,13 +233,8 @@ test("Same-currency JPY Revolut bank transfer uses zero-decimal fee units", () =
   assert.equal(quote.variableFeeGbp, 100);
   assert.equal(quote.exchangeFeeGbp, 0);
 });
-test("Send uses separate storage, country routing, amount units and provider errors", async (t) => {
-  const saved = [];
+test("Send preserves country routing, amount units and provider errors", async (t) => {
   const remitlyAmounts = [];
-  t.mock.method(sendStore, "save", async (result) => {
-    saved.push(conversionDocument(result));
-    return "send-id";
-  });
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(options.cache, "no-store");
     const u = new URL(url);
@@ -316,26 +310,30 @@ test("Send uses separate storage, country routing, amount units and provider err
     assert.equal(options.headers["locale-code"], "en-GB");
     return Response.json(revolut);
   });
-  const request = () =>
-    new Request("http://localhost/api/send?currency=EUR&amount=100");
-  const result = await (
-    await fetchAndStoreSend(request(), getTestCurrencySettings)
-  ).json();
+  const context = {
+    currency: "EUR",
+    amount: 100,
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    settings: await getTestCurrencySettings(),
+  };
+  const result = await updateSend(context);
+  const snapshot = snapshotDocument(result);
   assert.equal(result.quotes.length, 3);
   assert.equal(
-    saved[0].quotes.find(({ provider }) => provider === "Wise").transferFee,
+    snapshot.quotes.find(({ provider }) => provider === "Wise").transferFee,
     0.4,
   );
   assert.equal(
-    saved[0].quotes.find(({ provider }) => provider === "Wise").exchangeFee,
+    snapshot.quotes.find(({ provider }) => provider === "Wise").exchangeFee,
     0.6,
   );
   assert.equal(
-    saved[0].quotes.find(({ provider }) => provider === "Revolut").exchangeFee,
+    snapshot.quotes.find(({ provider }) => provider === "Revolut").exchangeFee,
     0.5,
   );
   assert.equal(
-    saved[0].quotes.find(({ provider }) => provider === "Revolut").transferFee,
+    snapshot.quotes.find(({ provider }) => provider === "Revolut").transferFee,
     0.5,
   );
   assert.deepEqual(remitlyAmounts, ["100.00", "99.00"]);
@@ -349,8 +347,7 @@ test("Send uses separate storage, country routing, amount units and provider err
       receivedAmount: 117.6,
     },
   );
-  assert.equal(result.storage.saved, true);
-  assert.equal(saved[0].recipientCountry, "ES");
+  assert.equal(snapshot.recipientCountry, "ES");
   assert.deepEqual(
     result.providerResults.map(({ provider, status, durationMs }) => ({
       provider,
@@ -366,9 +363,7 @@ test("Send uses separate storage, country routing, amount units and provider err
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({}, { status: 503 }),
   );
-  const failed = await (
-    await fetchAndStoreSend(request(), getTestCurrencySettings)
-  ).json();
+  const failed = await updateSend(context);
   assert.equal(failed.errors.length, 3);
   assert.ok(
     failed.providerResults.every((provider) => provider.status === "failed"),
@@ -378,56 +373,9 @@ test("Send uses separate storage, country routing, amount units and provider err
       Number.isFinite(provider.durationMs),
     ),
   );
-  assert.equal(failed.storage.saved, true);
-});
-
-test("Send quote ingestion returns service unavailable when settings fail", async () => {
-  const response = await fetchAndStoreSend(
-    new Request("http://localhost/api/send"),
-    async () => {
-      throw new Error("Private quote settings detail");
-    },
-  );
-  assert.equal(response.status, 503);
-  assert.equal(
-    (await response.json()).error,
-    "Quote configuration is unavailable.",
-  );
-});
-
-test("Send ingestion defaults to a configured amount", async (t) => {
-  t.mock.method(sendStore, "save", async () => "send-id");
-  t.mock.method(globalThis, "fetch", async (url) => {
-    const parsed = new URL(url);
-    if (parsed.hostname === "wise.com") {
-      assert.equal(parsed.searchParams.get("sourceAmount"), "250");
-      return Response.json([
-        {
-          payInMethod: "BALANCE",
-          payOutMethod: "BANK_TRANSFER",
-          sourceCcy: "GBP",
-          targetCcy: "EUR",
-          midRate: 1.2,
-          total: 0,
-          sourceAmount: 250,
-          targetAmount: 300,
-        },
-      ]);
-    }
-    return Response.json({}, { status: 503 });
-  });
-  const settings = await getTestCurrencySettings();
-  const response = await fetchAndStoreSend(
-    new Request("http://localhost/api/send?currency=EUR"),
-    async () => ({ ...settings, amounts: [250, 500] }),
-  );
-  const result = await response.json();
-  assert.equal(result.amount, 250);
-  assert.equal(result.quotes[0].provider, "Wise");
 });
 
 test("Send requests same-currency JPY amounts in whole-yen units", async (t) => {
-  t.mock.method(sendStore, "save", async () => "send-id");
   t.mock.method(globalThis, "fetch", async (url) => {
     const parsed = new URL(url);
     if (parsed.hostname === "wise.com") return Response.json([]);
@@ -456,7 +404,7 @@ test("Send requests same-currency JPY amounts in whole-yen units", async (t) => 
   });
   const settings = {
     amounts: [10000],
-    currencyPairs: {
+    internationalPaymentsCurrencyPairs: {
       GB: [
         {
           sourceCurrency: "JPY",
@@ -473,13 +421,13 @@ test("Send requests same-currency JPY amounts in whole-yen units", async (t) => 
       ],
     },
   };
-  const response = await fetchAndStoreSend(
-    new Request(
-      "http://localhost/api/send?currency=JPY&sourceCurrency=JPY&amount=10000",
-    ),
-    async () => settings,
-  );
-  const result = await response.json();
+  const result = await updateSend({
+    currency: "JPY",
+    sourceCurrency: "JPY",
+    senderCountry: "GB",
+    amount: 10000,
+    settings,
+  });
 
   assert.equal(result.quotes[0].feeGbp, 50);
   assert.equal(result.quotes[0].receivedAmount, 9950);

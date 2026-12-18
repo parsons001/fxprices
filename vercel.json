@@ -1,12 +1,30 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "app/api/queues/quote-provider/route.js": {
+    "app/api/queues/quote-wise/route.js": {
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",
-          "topic": "quote-refresh-provider",
-          "maxConcurrency": 50
+          "topic": "quote-refresh-wise",
+          "maxConcurrency": 10
+        }
+      ]
+    },
+    "app/api/queues/quote-revolut/route.js": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "quote-refresh-revolut",
+          "maxConcurrency": 10
+        }
+      ]
+    },
+    "app/api/queues/quote-remitly/route.js": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "quote-refresh-remitly",
+          "maxConcurrency": 5
         }
       ]
     }

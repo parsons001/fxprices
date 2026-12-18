@@ -1,15 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
   buildQuoteJobs,
   MAX_PROVIDER_ATTEMPTS,
-} from "../lib/quotes/quote-jobs.js";
+} from "../lib/jobs/quote-jobs.js";
 import {
   createQuoteWorker,
   RetryQuoteJob,
   queueRetry,
-} from "../lib/quotes/quote-worker.js";
-import { enqueueQuoteRun, JOB_TOPIC } from "../lib/quotes/quote-queue.js";
+} from "../lib/jobs/quote-worker.js";
+import { enqueueQuoteRun, JOB_TOPICS } from "../lib/jobs/quote-queue.js";
 import { updateConversion } from "../lib/quotes/update-conversion.js";
 import { updateSend } from "../lib/quotes/update-send.js";
 import { isTransientProviderError } from "../lib/providers/shared/track-request.js";
@@ -85,19 +86,13 @@ function fixture(outcome = result()) {
     job,
     fetched: 0,
     finished: [],
-    released: 0,
     retries: [],
-    slot: true,
     claim: true,
   };
   const store = {
     batchJobs: async () => [job],
     run: async () => ({ configuration: settings }),
     markRunning: async () => {},
-    acquireSlot: async () => (state.slot ? { token: "slot" } : null),
-    releaseSlot: async () => {
-      state.released++;
-    },
     claim: async () => {
       if (!state.claim) return null;
       job.attempts++;
@@ -119,7 +114,6 @@ function fixture(outcome = result()) {
     updates: {
       convert: async (options) => {
         assert.deepEqual(options.providers, ["Wise"]);
-        assert.equal(options.persist, false);
         assert.deepEqual(options.settings, settings);
         state.fetched++;
         return outcome;
@@ -173,7 +167,6 @@ test("provider selection only calls the selected provider in both ingestion mode
       ...context,
       settings,
       providers: ["Wise"],
-      persist: false,
     });
     assert.equal(urls.length, 1);
     assert.match(urls[0], /^https:\/\/wise.com\//);
@@ -205,23 +198,13 @@ test("completed jobs acknowledge duplicate deliveries without another fetch", as
   await worker(message);
   assert.equal(state.fetched, 1);
   assert.equal(state.finished.length, 1);
-  assert.equal(state.released, 1);
 });
 
-test("provider limit defers work without consuming an attempt", async () => {
-  const { worker, state, message } = fixture();
-  state.slot = false;
-  await assert.rejects(worker(message), RetryQuoteJob);
-  assert.equal(state.job.attempts, 0);
-  assert.equal(state.fetched, 0);
-});
-
-test("duplicate in-flight delivery waits and releases its provider slot", async () => {
+test("duplicate in-flight delivery waits without fetching", async () => {
   const { worker, state, message } = fixture();
   state.claim = false;
   await assert.rejects(worker(message), RetryQuoteJob);
   assert.equal(state.fetched, 0);
-  assert.equal(state.released, 1);
 });
 
 test("transient failures back off and finish after four actual provider attempts", async () => {
@@ -237,7 +220,6 @@ test("transient failures back off and finish after four actual provider attempts
     [10, 20, 40],
   );
   assert.equal(state.finished[0].errors[0].message, "HTTP 503");
-  assert.equal(state.released, 4);
 });
 
 test("permanent provider errors become terminal immediately", async () => {
@@ -258,7 +240,6 @@ test("a storage failure preserves the saved result and does not refetch on redel
   await worker(message);
   assert.equal(state.fetched, 1);
   assert.equal(state.finished.length, 1);
-  assert.equal(state.released, 2);
 });
 
 test("interrupted attempts eventually produce a terminal failure", async () => {
@@ -292,9 +273,12 @@ test("batch publishing reports partial failures and reuses stable deduplication 
   );
   fail = false;
   await enqueueQuoteRun("run", "generation", dependencies);
-  assert.deepEqual(sends[0], sends[1]);
-  assert.equal(sends[0].topic, JOB_TOPIC);
-  assert.equal(sends[0].messages.length, 2);
+  assert.deepEqual(sends.slice(0, 2), sends.slice(2));
+  assert.deepEqual(
+    sends.slice(0, 2).map(({ topic }) => topic),
+    [JOB_TOPICS.Revolut, JOB_TOPICS.Remitly],
+  );
+  assert.ok(sends.every(({ messages }) => messages.length === 1));
 });
 
 test("batch publishing retries only retryable messages with their original keys", async () => {
@@ -305,8 +289,8 @@ test("batch publishing retries only retryable messages with their original keys"
       pendingJobs: async () => [
         { _id: "wise", provider: "Wise", context },
         {
-          _id: "revolut",
-          provider: "Revolut",
+          _id: "wise-ie",
+          provider: "Wise",
           context: { ...context, senderCountry: "IE" },
         },
       ],
@@ -324,7 +308,7 @@ test("batch publishing retries only retryable messages with their original keys"
   await enqueueQuoteRun("run", "generation", dependencies);
 
   assert.equal(sends.length, 2);
-  assert.equal(sends[1].topic, JOB_TOPIC);
+  assert.equal(sends[1].topic, JOB_TOPICS.Wise);
   assert.deepEqual(sends[1].messages, [sends[0].messages[0]]);
   assert.equal(
     sends[1].messages[0].idempotencyKey,
@@ -410,14 +394,21 @@ test("one message per country, provider and pair covers all amounts and modes", 
   const sends = [];
   const dependencies = {
     store: { pendingJobs: async () => jobs },
-    publish: async (_, messages) => {
-      sends.push(messages);
+    publish: async (topic, messages) => {
+      sends.push({ topic, messages });
       return messages.map(() => ({ status: "sent" }));
     },
   };
   await enqueueQuoteRun("run", "generation", dependencies);
-  assert.equal(sends[0].length, 12);
-  assert.deepEqual(sends[0][0].payload, {
+  assert.deepEqual(
+    sends.map(({ topic, messages }) => [topic, messages.length]),
+    [
+      [JOB_TOPICS.Wise, 4],
+      [JOB_TOPICS.Revolut, 4],
+      [JOB_TOPICS.Remitly, 4],
+    ],
+  );
+  assert.deepEqual(sends[0].messages[0].payload, {
     runId: "run",
     provider: "Wise",
     senderCountry: "GB",
@@ -426,22 +417,30 @@ test("one message per country, provider and pair covers all amounts and modes", 
   });
   assert.equal(
     new Set(
-      sends[0].map(
-        ({ payload }) =>
-          `${payload.provider}:${payload.senderCountry}:${payload.sourceCurrency}:${payload.currency}`,
-      ),
+      sends
+        .flatMap(({ messages }) => messages)
+        .map(
+          ({ payload }) =>
+            `${payload.provider}:${payload.senderCountry}:${payload.sourceCurrency}:${payload.currency}`,
+        ),
     ).size,
     12,
   );
   jobs.reverse();
   await enqueueQuoteRun("run", "generation", dependencies);
   assert.deepEqual(
-    sends[0].map((m) => m.idempotencyKey).sort(),
-    sends[1].map((m) => m.idempotencyKey).sort(),
+    sends
+      .slice(0, 3)
+      .flatMap(({ messages }) => messages.map((m) => m.idempotencyKey))
+      .sort(),
+    sends
+      .slice(3)
+      .flatMap(({ messages }) => messages.map((m) => m.idempotencyKey))
+      .sort(),
   );
 });
 
-test("country message uses one provider slot, reuses configuration, isolates failures and skips completed requests on retry", async () => {
+test("country message reuses configuration, isolates failures and skips completed requests on retry", async () => {
   const jobs = Array.from({ length: 60 }, (_, i) => ({
     _id: `job-${i}`,
     runId: "run",
@@ -450,10 +449,7 @@ test("country message uses one provider slot, reuses configuration, isolates fai
     status: "queued",
     attempts: 0,
   }));
-  let acquired = 0,
-    released = 0,
-    markedRunning = 0,
-    renewed = 0,
+  let markedRunning = 0,
     reads = 0,
     active = 0,
     peak = 0,
@@ -475,14 +471,6 @@ test("country message uses one provider slot, reuses configuration, isolates fai
     },
     markRunning: async () => {
       markedRunning++;
-    },
-    acquireSlot: async () => ({ token: ++acquired }),
-    renewSlot: async () => {
-      renewed++;
-      return true;
-    },
-    releaseSlot: async () => {
-      released++;
     },
     run: async () => {
       reads++;
@@ -531,16 +519,11 @@ test("country message uses one provider slot, reuses configuration, isolates fai
   assert.equal(peak, 1);
   assert.equal(reads, 1);
   assert.equal(markedRunning, 1);
-  assert.equal(acquired, 1);
-  assert.equal(renewed, 1);
-  assert.equal(released, 1);
   await worker(message);
   assert.equal(calls, 61);
   assert.equal(markedRunning, 2);
-  assert.equal(renewed, 1);
-  assert.equal(released, 2);
   await worker(message);
-  assert.equal(acquired, 2);
+  assert.equal(calls, 61);
 });
 
 test("batch leaves requests untouched when its time budget is exhausted", async () => {
@@ -548,12 +531,10 @@ test("batch leaves requests untouched when its time budget is exhausted", async 
   const worker = createQuoteWorker({
     now: () => clock,
     store: {
-      batchJobs: async () => [{ _id: "job", status: "queued" }],
-      acquireSlot: async () => {
+      batchJobs: async () => {
         clock = 180_001;
-        return { token: "slot" };
+        return [{ _id: "job", status: "queued" }];
       },
-      releaseSlot: async () => {},
       claim: async () => assert.fail("Must not consume an attempt"),
     },
   });
@@ -569,4 +550,43 @@ test("worker rejects pre-provider job messages", async () => {
     worker({ jobId: "old-job", provider: "Wise" }),
     /Invalid quote job message/,
   );
+});
+
+test("provider consumers reject messages for another provider", async () => {
+  const worker = createQuoteWorker({ expectedProvider: "Wise", store: {} });
+  await assert.rejects(
+    worker({ provider: "Revolut", jobIds: ["job"] }),
+    /Invalid quote provider/,
+  );
+});
+
+test("publishing rejects unknown providers before sending any messages", async () => {
+  await assert.rejects(
+    enqueueQuoteRun("run", "generation", {
+      store: { pendingJobs: async () => [{ provider: "Unknown", context }] },
+      publish: async () => assert.fail("Invalid providers must not publish"),
+    }),
+    /Unknown quote provider/,
+  );
+});
+
+test("each provider publishes to its concurrency-limited consumer", async () => {
+  const config = JSON.parse(
+    await readFile(new URL("../vercel.json", import.meta.url), "utf8"),
+  );
+  for (const [provider, path, limit] of [
+    ["Wise", "quote-wise", 10],
+    ["Revolut", "quote-revolut", 10],
+    ["Remitly", "quote-remitly", 5],
+  ]) {
+    const triggers =
+      config.functions[`app/api/queues/${path}/route.js`].experimentalTriggers;
+    assert.deepEqual(triggers, [
+      {
+        type: "queue/v2beta",
+        topic: JOB_TOPICS[provider],
+        maxConcurrency: limit,
+      },
+    ]);
+  }
 });

@@ -9,8 +9,9 @@ import {
   Layers3,
   Minus,
 } from "lucide-react";
-import { conversionStore } from "../../lib/db/conversion-store.js";
+import { conversionStore } from "../../lib/db/quote-store.js";
 import { sendStore } from "../../lib/db/send-store.js";
+import { readQuoteDataPoints } from "../../lib/db/quote-metrics.js";
 import { cronRunStore } from "../../lib/db/cron-run-store.js";
 import { getCurrencySettings } from "../../lib/config/currencies.js";
 import { senderConfig } from "../../lib/config/sender-countries.js";
@@ -38,11 +39,7 @@ const getOverviewData = unstable_cache(
     return Promise.all([
       Promise.all([
         conversionStore.latest({ senderCountry, sourceCurrency, markets }),
-        sendStore.latest({
-          senderCountry,
-          sourceCurrency,
-          markets: sendMarkets,
-        }),
+        sendStore.latest({senderCountry, sourceCurrency, markets: sendMarkets }),
       ]),
       Promise.all([
         conversionStore.nearestSnapshot({
@@ -100,8 +97,8 @@ export default async function DashboardPage({ searchParams = {} }) {
   );
   const [conversionAllTimeDataPoints, sendAllTimeDataPoints, latestRuns] =
     await Promise.all([
-      conversionStore.cachedAllTimeDataPoints(),
-      sendStore.cachedAllTimeDataPoints(),
+      readQuoteDataPoints("conversion_snapshots"),
+      readQuoteDataPoints("send_snapshots"),
       cronRunStore.latest(1),
     ]);
   const snapshots = conversionSnapshots.filter(

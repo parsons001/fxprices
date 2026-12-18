@@ -53,6 +53,10 @@ const currencyPairs = parseCurrencyPairs([
 export async function getTestCurrencySettings() {
   return {
     amounts: [100, 500, 1000, 5000, 10000],
-    currencyPairs: { GB: currencyPairs, IE: currencyPairs },
+    convertCurrencyPairs: { GB: currencyPairs, IE: currencyPairs },
+    internationalPaymentsCurrencyPairs: {
+      GB: currencyPairs,
+      IE: currencyPairs,
+    },
   };
 }

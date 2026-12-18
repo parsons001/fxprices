@@ -159,7 +159,7 @@ globalThis.fxMongo = {
     },
   }),
 };
-const { quoteJobStore } = await import("../lib/db/quote-job-store.js");
+const { quoteJobStore } = await import("../lib/jobs/quote-job-store.js");
 
 function outcome(provider, failed = false) {
   return {
@@ -300,7 +300,12 @@ test("a failed provider does not prevent a sibling from saving", async () => {
 test("job creation resumes a partially persisted batch without resetting existing jobs", async () => {
   const settings = {
     amounts: [100],
-    currencyPairs: { GB: [{ sourceCurrency: "GBP", currency: "EUR" }] },
+    convertCurrencyPairs: { GB: [{ sourceCurrency: "GBP", currency: "EUR" }] },
+    internationalPaymentsCurrencyPairs: {
+      GB: [
+        { sourceCurrency: "GBP", currency: "EUR", destinationCountry: "ES" },
+      ],
+    },
   };
   const id = await quoteJobStore.create(["GB"], settings);
   failAfter = "quote_jobs.bulkWrite";

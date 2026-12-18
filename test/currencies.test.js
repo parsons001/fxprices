@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   defaultQuoteAmount,
   getCurrencySettings,
-  normalizeStoredCurrencySettings,
   parseCurrencySettings,
 } from "../lib/config/currencies.js";
 
@@ -80,33 +79,7 @@ test("Currency settings keep payment pairs independent from Convert", () => {
   ]);
 });
 
-test("Stored legacy settings migrate into independent Convert and payments lists", () => {
-  const settings = normalizeStoredCurrencySettings({
-    currencyPairs: {
-      GB: [{ sourceCurrency: "GBP", currency: "EUR" }],
-      IE: [{ sourceCurrency: "EUR", currency: "GBP" }],
-    },
-    sendCurrencyPairs: {
-      GB: [{ sourceCurrency: "GBP", currency: "NGN" }],
-      IE: [],
-    },
-    amounts: [100],
-    quoteExclusions: [],
-  });
-  assert.deepEqual(settings.convertCurrencyPairs.GB, [
-    { sourceCurrency: "GBP", currency: "EUR" },
-  ]);
-  assert.deepEqual(settings.internationalPaymentsCurrencyPairs.GB, [
-    {
-      sourceCurrency: "GBP",
-      currency: "EUR",
-      destinationCountry: "ES",
-    },
-    { sourceCurrency: "GBP", currency: "NGN", destinationCountry: "NG" },
-  ]);
-});
-
-test("Existing database payment pairs are backfilled and persisted with destination countries", async () => {
+test("Stored settings require destination countries without writing during reads", async () => {
   const storedSettings = {
     convertCurrencyPairs: { GB: [], IE: [] },
     internationalPaymentsCurrencyPairs: {
@@ -116,24 +89,20 @@ test("Existing database payment pairs are backfilled and persisted with destinat
     amounts: [100],
     quoteExclusions: [],
   };
-  let update;
-  const settings = await getCurrencySettings(async () => ({
+  const provider = async () => ({
     collection: () => ({
       findOne: async () => ({ settings: storedSettings }),
-      updateOne: async (filter, change) => {
-        update = { filter, change };
+      updateOne: async () => {
+        throw new Error("Settings reads must not write");
       },
     }),
-  }));
-  assert.equal(
-    settings.internationalPaymentsCurrencyPairs.GB[0].destinationCountry,
-    "NG",
-  );
-  assert.equal(
-    update.change.$set.settings.internationalPaymentsCurrencyPairs.IE[0]
-      .destinationCountry,
-    "GB",
-  );
+  });
+  await assert.rejects(getCurrencySettings(provider), /destination country/);
+  storedSettings.internationalPaymentsCurrencyPairs.GB[0].destinationCountry =
+    "NG";
+  storedSettings.internationalPaymentsCurrencyPairs.IE[0].destinationCountry =
+    "GB";
+  assert.equal(await getCurrencySettings(provider), storedSettings);
 });
 
 test("Currency settings reject malformed currencies and amounts", () => {

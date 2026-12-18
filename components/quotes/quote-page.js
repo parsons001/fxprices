@@ -1,5 +1,5 @@
 import { resolveQuoteFilters } from "../../lib/quotes/quote-filters.js";
-import { conversionStore } from "../../lib/db/conversion-store.js";
+import { conversionStore } from "../../lib/db/quote-store.js";
 import { sendStore } from "../../lib/db/send-store.js";
 import { getCurrencySettings } from "../../lib/config/currencies.js";
 import { currencyPairsForCountry } from "../../lib/config/currency-pairs.js";
@@ -56,7 +56,14 @@ export default async function QuotePage({
     currency: selectedCurrency || null,
     amount: selectedAmount || null,
   };
-  const snapshots = await store.history(historyOptions).catch(() => []);
+  let snapshots = [];
+  let initialLoadError = "";
+  try {
+    snapshots = await store.history(historyOptions);
+  } catch (error) {
+    console.error("Saved quote history could not be loaded", error);
+    initialLoadError = "Saved quote history could not be loaded.";
+  }
 
   return (
     <QuoteContent
@@ -77,6 +84,7 @@ export default async function QuotePage({
       sharedSelectedProviders={sharedSelectedProviders}
       mode={mode}
       snapshots={snapshots}
+      initialLoadError={initialLoadError}
       selectedDays={selectedDays}
     />
   );

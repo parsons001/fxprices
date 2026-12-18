@@ -11,25 +11,14 @@ import {
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Card } from "../ui/card";
-import { authClient } from "../../lib/auth-client";
 import { USER_ROLES } from "../../lib/user-roles";
 
-export default function SiteNavigation() {
+export default function SiteNavigation({ user }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const country = searchParams.get("senderCountry") ?? "GB";
   const currentQuery = searchParams.toString();
-  const { data: session } = authClient.useSession();
-  const isAdmin = session?.user?.role === USER_ROLES.ADMIN;
-  const authPage = [
-    "/sign-in",
-    "/sign-up",
-    "/forgot-password",
-    "/reset-password",
-    "/oauth/consent",
-  ].includes(pathname);
-
-  if (authPage) return null;
+  const isAdmin = user?.role === USER_ROLES.ADMIN;
 
   return (
     <aside className="border-sidebar-border bg-sidebar text-sidebar-foreground border-b lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-56 lg:flex-col lg:border-r lg:border-b-0">
@@ -52,7 +41,7 @@ export default function SiteNavigation() {
             FX Compare
           </span>
         </Link>
-        {session?.user && (
+        {user && (
           <Link
             href="/profile"
             aria-label="Profile"
@@ -113,7 +102,7 @@ export default function SiteNavigation() {
         </div>
       </nav>
       <div className="mt-auto hidden px-3 pb-3 lg:block">
-        {session?.user && (
+        {user && (
           <div className="border-sidebar-border border-t pt-3">
             <Card className="p-2">
               <Link
@@ -127,14 +116,14 @@ export default function SiteNavigation() {
                   aria-hidden="true"
                   className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gray-200 text-sm font-medium uppercase"
                 >
-                  {(session.user.name || "🤖").trim().charAt(0)}
+                  {(user.name || "🤖").trim().charAt(0)}
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">
-                    {session.user.name || "Your profile"}
+                    {user.name || "Your profile"}
                   </span>
                   <span className="block truncate text-[11px] leading-4 text-muted-foreground">
-                    {session.user.email}
+                    {user.email}
                   </span>
                 </span>
               </Link>

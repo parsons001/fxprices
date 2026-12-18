@@ -87,14 +87,13 @@ test("excluded Revolut send makes no request or error while Wise still runs", as
     sourceCurrency: "JPY",
     currency: "JPY",
     senderCountry: "GB",
-    persist: false,
     settings: {
       quoteExclusions: parseQuoteExclusions([
         context,
         { ...context, provider: "Remitly" },
       ]),
       amounts: [100],
-      currencyPairs: {
+      internationalPaymentsCurrencyPairs: {
         GB: [
           {
             sourceCurrency: "JPY",

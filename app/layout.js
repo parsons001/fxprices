@@ -1,7 +1,7 @@
 import { Analytics } from "@vercel/analytics/next";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
-import SiteShell from "../components/layout/site-shell";
+import StandaloneShell from "../components/layout/standalone-shell";
 export const metadata = {
   title: { default: "FX", template: "%s | FX" },
   description: "Compare Wise and Revolut conversion rates, fees and markup.",
@@ -16,7 +16,7 @@ export default function Layout({ children }) {
         >
           Skip to content
         </a>
-        <SiteShell>{children}</SiteShell>
+        <StandaloneShell>{children}</StandaloneShell>
         <Analytics />
       </body>
     </html>

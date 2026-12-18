@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { serializeProviderQuotes } from "../lib/quotes/quote-schema.js";
-import { conversionDocument } from "../lib/db/conversion-store.js";
+import { snapshotDocument } from "../lib/quotes/quote-schema.js";
 
 test("Stored quotes contain only the requested fields and preserve estimate status", () => {
   const result = {
@@ -26,7 +26,7 @@ test("Stored quotes contain only the requested fields and preserve estimate stat
     ],
     errors: [],
   };
-  const document = conversionDocument(result);
+  const document = snapshotDocument(result);
   assert.deepEqual(document.quotes, [
     {
       provider: "Revolut",

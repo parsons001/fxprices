@@ -5,7 +5,7 @@ import {
   GET as status,
   POST as resume,
 } from "../app/api/cron/runs/[runId]/route.js";
-import { quoteJobStore } from "../lib/db/quote-job-store.js";
+import { quoteJobStore } from "../lib/jobs/quote-job-store.js";
 
 function authorize(t) {
   const previous = process.env.CRON_SECRET;

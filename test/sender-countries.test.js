@@ -1,12 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchAndStoreConversion } from "../lib/quotes/update-conversion.js";
-import { fetchAndStoreSend } from "../lib/quotes/update-send.js";
-import {
-  conversionStore,
-  conversionDocument,
-} from "../lib/db/conversion-store.js";
-import { sendStore } from "../lib/db/send-store.js";
+import { updateConversion } from "../lib/quotes/update-conversion.js";
+import { updateSend } from "../lib/quotes/update-send.js";
+import { snapshotDocument } from "../lib/quotes/quote-schema.js";
 import { parseCurrencyPairs } from "../lib/config/currency-pairs.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";
 
@@ -27,16 +23,6 @@ test("Configured currency pairs parse, normalize, deduplicate, and allow identit
 });
 
 test("Source currency can differ from profile country for Convert and Send", async (t) => {
-  const savedConvert = [];
-  const savedSend = [];
-  t.mock.method(conversionStore, "save", async (result) => {
-    savedConvert.push(conversionDocument(result));
-    return "convert-id";
-  });
-  t.mock.method(sendStore, "save", async (result) => {
-    savedSend.push(conversionDocument(result));
-    return "send-id";
-  });
   t.mock.method(globalThis, "fetch", async (url) => {
     const u = new URL(url);
     if (u.hostname === "wise.com") {
@@ -92,29 +78,25 @@ test("Source currency can differ from profile country for Convert and Send", asy
     });
   });
 
-  const query = "senderCountry=GB&sourceCurrency=EUR&currency=GBP&amount=100";
-  const convert = await (
-    await fetchAndStoreConversion(
-      new Request(`http://localhost/?${query}`),
-      getTestCurrencySettings,
-    )
-  ).json();
-  const send = await (
-    await fetchAndStoreSend(
-      new Request(`http://localhost/?${query}`),
-      getTestCurrencySettings,
-    )
-  ).json();
+  const context = {
+    senderCountry: "GB",
+    sourceCurrency: "EUR",
+    currency: "GBP",
+    amount: 100,
+    settings: await getTestCurrencySettings(),
+  };
+  const convert = await updateConversion(context);
+  const send = await updateSend(context);
   assert.equal(convert.sourceCurrency, "EUR");
   assert.equal(convert.senderCountry, "GB");
   assert.equal(send.sourceCurrency, "EUR");
   assert.equal(send.senderCountry, "GB");
-  assert.equal(savedConvert[0].sourceCurrency, "EUR");
-  assert.equal(savedSend[0].sourceCurrency, "EUR");
+  assert.equal(snapshotDocument(convert).sourceCurrency, "EUR");
+  assert.equal(snapshotDocument(send).sourceCurrency, "EUR");
 });
 
 test("Country storage requires explicit sender country and source amount", () => {
-  const doc = conversionDocument({
+  const doc = snapshotDocument({
     senderCountry: "IE",
     sourceCurrency: "EUR",
     currency: "GBP",
@@ -134,8 +116,6 @@ test("Country storage requires explicit sender country and source amount", () =>
   assert.equal(doc.quotes[0].sourceAmount, 100);
 });
 test("Ireland requests EUR quotes with correct account country and EUR paid-plan estimates", async (t) => {
-  t.mock.method(conversionStore, "save", async () => "id");
-  t.mock.method(sendStore, "save", async () => "id");
   for (const country of ["IE"]) {
     t.mock.method(globalThis, "fetch", async (url, options) => {
       const u = new URL(url);
@@ -228,36 +208,17 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
         ],
       });
     });
-    for (const update of [fetchAndStoreConversion, fetchAndStoreSend]) {
-      const result = await (
-        await update(
-          new Request(
-            `http://localhost/?senderCountry=${country}&currency=GBP&amount=100`,
-          ),
-          getTestCurrencySettings,
-        )
-      ).json();
+    for (const update of [updateConversion, updateSend]) {
+      const result = await update({
+        senderCountry: country,
+        currency: "GBP",
+        amount: 100,
+        settings: await getTestCurrencySettings(),
+      });
       assert.deepEqual(result.errors, []);
-      assert.equal(
-        result.quotes.length,
-        update === fetchAndStoreConversion ? 6 : 3,
-      );
+      assert.equal(result.quotes.length, update === updateConversion ? 6 : 3);
       assert.equal(result.quotes[1].receivedAmount, 84.15);
       assert.equal(result.sourceCurrency, "EUR");
     }
   }
-});
-
-test("Spain profiles are rejected before fetching or saving quotes", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => {
-    throw new Error("Must not fetch");
-  });
-  for (const update of [fetchAndStoreConversion, fetchAndStoreSend]) {
-    const response = await update(
-      new Request("http://localhost/?senderCountry=ES&currency=GBP&amount=100"),
-      getTestCurrencySettings,
-    );
-    assert.equal(response.status, 400);
-  }
-  assert.equal(globalThis.fetch.mock.callCount(), 0);
 });

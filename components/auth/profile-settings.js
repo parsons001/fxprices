@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { authClient } from "../../lib/auth-client";
 import LocalizedDate from "../layout/localized-date";
 import { Card } from "../ui/card";
 import { Button } from "../ui/button";
 
 export default function ProfileSettings({ user, accounts }) {
+  const router = useRouter();
   const [name, setName] = useState(user.name ?? "");
   const [email, setEmail] = useState(user.email ?? "");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -42,6 +44,7 @@ export default function ProfileSettings({ user, accounts }) {
       if (name.trim() !== user.name) {
         const result = await authClient.updateUser({ name: name.trim() });
         if (result.error) throw new Error(result.error.message);
+        router.refresh();
       }
 
       if (email.trim().toLowerCase() !== user.email.toLowerCase()) {

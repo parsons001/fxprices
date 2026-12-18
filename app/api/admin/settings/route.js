@@ -1,4 +1,5 @@
 import { requireAdminUser } from "../../../../lib/auth-session.js";
+import { validateJsonRequest } from "../../../../lib/api/request-origin.js";
 import {
   getCurrencySettings,
   parseCurrencySettings,
@@ -17,6 +18,8 @@ export async function GET() {
 
 export async function PATCH(request) {
   const session = await requireAdminUser("/admin/settings");
+  const invalidRequest = validateJsonRequest(request);
+  if (invalidRequest) return invalidRequest;
   let values;
   try {
     values = await request.json();

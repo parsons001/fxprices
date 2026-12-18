@@ -13,7 +13,7 @@ import { parseCurrencyPairs } from "../lib/config/currency-pairs.js";
 test("shared page filters preserve country defaults and reject invalid selections", () => {
   const settings = {
     amounts: [100, 500, 1000, 5000, 10000],
-    currencyPairs: {
+    convertCurrencyPairs: {
       GB: parseCurrencyPairs([
         "GBP:AED",
         "GBP:EUR",
@@ -158,7 +158,7 @@ test("Remitly is selectable only for send quotes", () => {
       { senderCountry: "GB", providers: "Remitly" },
       {
         amounts: [100],
-        currencyPairs: {
+        internationalPaymentsCurrencyPairs: {
           GB: parseCurrencyPairs(["GBP:EUR"]),
           IE: parseCurrencyPairs(["EUR:GBP"]),
         },

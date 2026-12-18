@@ -9,9 +9,12 @@ import {
 } from "../../../lib/config/currency-pairs.js";
 import { RANGE_OPTIONS } from "../../../lib/charts/chart-history.js";
 import { quoteFilterOptions } from "../../../lib/quotes/provider-filters.js";
+import { validateJsonRequest } from "../../../lib/api/request-origin.js";
 
 export async function PATCH(request) {
   const session = await requireSignedInUser("/convert");
+  const invalidRequest = validateJsonRequest(request);
+  if (invalidRequest) return invalidRequest;
   let preferences;
   try {
     preferences = await request.json();

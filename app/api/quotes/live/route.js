@@ -39,7 +39,7 @@ export async function getLiveQuotes(
   let updates;
   try {
     const countries = selectedCountry ? [selectedCountry] : UPDATE_COUNTRIES;
-    updates = await runQuoteUpdates(countries, settings, false);
+    updates = await runQuoteUpdates(countries, settings);
   } catch {
     return Response.json(
       { success: false, error: "Live quote request failed unexpectedly." },

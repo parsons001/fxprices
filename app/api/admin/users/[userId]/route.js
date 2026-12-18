@@ -2,11 +2,14 @@ import { headers } from "next/headers";
 import { requireAdminUser } from "../../../../../lib/auth-session.js";
 import { getAuth } from "../../../../../lib/auth.js";
 import { USER_ROLES } from "../../../../../lib/user-roles.js";
+import { validateJsonRequest } from "../../../../../lib/api/request-origin.js";
 
 const validRoles = new Set(Object.values(USER_ROLES));
 
 export async function POST(request, { params }) {
   const session = await requireAdminUser("/admin");
+  const invalidRequest = validateJsonRequest(request);
+  if (invalidRequest) return invalidRequest;
   const { userId } = await params;
   if (!userId || userId === session.user.id) {
     return Response.json(

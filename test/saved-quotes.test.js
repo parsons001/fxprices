@@ -5,16 +5,41 @@ import {
   sortQuotesForDisplay,
 } from "../lib/quotes/snapshot.js";
 import { money } from "../lib/utils/format.js";
-import { conversionStore } from "../lib/db/conversion-store.js";
+import { conversionStore } from "../lib/db/quote-store.js";
 import { createSavedQuotesHandler } from "../lib/api/saved-quotes-handler.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";
 
-const GET = createSavedQuotesHandler(conversionStore, getTestCurrencySettings);
+const signedIn = async () => ({ user: { id: "user" } });
+const GET = createSavedQuotesHandler(
+  conversionStore,
+  getTestCurrencySettings,
+  "convert",
+  signedIn,
+);
+
+test("saved quote API requires a session before loading settings or data", async () => {
+  const handler = createSavedQuotesHandler(
+    conversionStore,
+    () => {
+      throw new Error("Settings must not be loaded");
+    },
+    "convert",
+    async () => null,
+  );
+  const response = await handler(new Request("http://localhost/api/convert"));
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
 
 test("Saved quote API returns service unavailable when settings fail", async () => {
-  const handler = createSavedQuotesHandler(conversionStore, async () => {
-    throw new Error("Private quote settings detail");
-  });
+  const handler = createSavedQuotesHandler(
+    conversionStore,
+    async () => {
+      throw new Error("Private quote settings detail");
+    },
+    "convert",
+    signedIn,
+  );
   const response = await handler(new Request("http://localhost/api/convert"));
   assert.equal(response.status, 503);
   assert.equal(
@@ -23,13 +48,10 @@ test("Saved quote API returns service unavailable when settings fail", async () 
   );
 });
 
-test("Public route only reads saved snapshots and filters them", async (t) => {
+test("Saved quote route only reads saved snapshots and filters them", async (t) => {
   let latestOptions;
   t.mock.method(globalThis, "fetch", () => {
     throw new Error("Must not fetch new quotes");
-  });
-  t.mock.method(conversionStore, "save", () => {
-    throw new Error("Must not write");
   });
   t.mock.method(conversionStore, "latest", async (options) => {
     latestOptions = options;
@@ -107,6 +129,7 @@ test("Send saved quote API accepts configured send-only currency pairs", async (
     conversionStore,
     settingsProvider,
     "send",
+    signedIn,
   );
   const response = await sendHandler(
     new Request(

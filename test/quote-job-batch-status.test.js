@@ -15,7 +15,7 @@ const db = {
   },
 };
 globalThis.fxMongo = { connection: Promise.resolve({ db: () => db }) };
-const { quoteJobStore } = await import("../lib/db/quote-job-store.js");
+const { quoteJobStore } = await import("../lib/jobs/quote-job-store.js");
 
 test("batch statuses group provider work by run and market", async (t) => {
   const previous = process.env.MONGODB_URI;

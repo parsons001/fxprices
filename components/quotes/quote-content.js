@@ -28,6 +28,7 @@ export default function QuoteContent({
   sharedSelectedProviders: initialSharedProviders,
   mode,
   snapshots,
+  initialLoadError = "",
   selectedDays,
 }) {
   const pathname = usePathname();
@@ -58,7 +59,7 @@ export default function QuoteContent({
     useState(sourceCurrencies);
   const [currentSnapshots, setCurrentSnapshots] = useState(snapshots);
   const [isLoading, setIsLoading] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const [loadError, setLoadError] = useState(initialLoadError);
   const [preferenceError, setPreferenceError] = useState("");
   const [quoteDataUnavailable, setQuoteDataUnavailable] = useState(false);
   const initialProvidersKey = initialSelectedProviders.join(",");
@@ -82,7 +83,8 @@ export default function QuoteContent({
 
   useEffect(() => {
     setCurrentSnapshots(snapshots);
-  }, [snapshots]);
+    setLoadError(initialLoadError);
+  }, [snapshots, initialLoadError]);
 
   useEffect(() => {
     setSelectedProviders(

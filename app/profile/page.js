@@ -1,7 +1,8 @@
-import { headers } from "next/headers";
-import { requireSignedInUser } from "../../lib/auth-session.js";
+import {
+  getUserAccountProviders,
+  requireSignedInUser,
+} from "../../lib/auth-session.js";
 import ProfileSettings from "../../components/auth/profile-settings.js";
-import { getAuth } from "../../lib/auth.js";
 import PageHeading from "../../components/layout/page-heading.js";
 
 export const metadata = { title: "Your profile" };
@@ -9,10 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ProfilePage() {
   const session = await requireSignedInUser("/profile");
-  const auth = await getAuth();
-  const accounts = await auth.api.listUserAccounts({
-    headers: await headers(),
-  });
+  const accounts = await getUserAccountProviders(session.user.id);
   return (
     <>
       <PageHeading

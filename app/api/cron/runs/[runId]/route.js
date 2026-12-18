@@ -3,9 +3,9 @@ import {
   isCronAuthorized,
   cronJson,
 } from "../../../../../lib/api/cron-authorization.js";
-import { quoteJobStore } from "../../../../../lib/db/quote-job-store.js";
-import { enqueueQuoteRun } from "../../../../../lib/quotes/quote-queue.js";
-import { providerMetricsFromStats } from "../../../../../lib/quotes/quote-jobs.js";
+import { quoteJobStore } from "../../../../../lib/jobs/quote-job-store.js";
+import { enqueueQuoteRun } from "../../../../../lib/jobs/quote-queue.js";
+import { providerMetricsFromStats } from "../../../../../lib/jobs/quote-jobs.js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";

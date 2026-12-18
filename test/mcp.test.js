@@ -12,15 +12,12 @@ function fakeDatabase(collections, aggregateResults = {}) {
     calls,
     collection(name) {
       return {
-        countDocuments: async (filter) => {
-          calls.push({ method: "countDocuments", name, filter });
-          return collections[name]?.length ?? 0;
-        },
         aggregate: (pipeline) => ({
           toArray: async () => {
             calls.push({ method: "aggregate", name, pipeline });
             if (
               aggregateResults[name] &&
+              !Array.isArray(aggregateResults[name]) &&
               !pipeline.some((stage) => stage.$unwind === "$quotes")
             ) {
               return aggregateResults[name].midMarketRates ?? [];
@@ -189,10 +186,32 @@ test("MCP quote tool returns paged daily average rates for both collections", as
 });
 
 test("MCP overview exposes collection and market counts", async () => {
-  const db = fakeDatabase({
-    conversion_snapshots: [],
-    send_snapshots: [],
-  });
+  const db = fakeDatabase(
+    { conversion_snapshots: [], send_snapshots: [] },
+    {
+      conversion_snapshots: [
+        {
+          _id: {
+            senderCountry: "GB",
+            sourceCurrency: "GBP",
+            currency: "EUR",
+            amount: 100,
+          },
+          snapshots: 3,
+        },
+        {
+          _id: {
+            senderCountry: "GB",
+            sourceCurrency: "GBP",
+            currency: "USD",
+            amount: 100,
+          },
+          snapshots: 2,
+        },
+      ],
+      send_snapshots: [],
+    },
+  );
   const result = await invokeTool(
     createFxMcpServer(async () => db, getTestCurrencySettings),
     "get_quote_database_overview",
@@ -204,10 +223,11 @@ test("MCP overview exposes collection and market counts", async () => {
       collection.snapshotCount,
     ]),
     [
-      ["conversion_snapshots", 0],
+      ["conversion_snapshots", 5],
       ["send_snapshots", 0],
     ],
   );
+  assert.equal(db.calls.length, 2);
 });
 
 test("MCP endpoint requires OAuth and serves read-only Streamable HTTP tools", async () => {

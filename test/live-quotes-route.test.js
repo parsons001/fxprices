@@ -1,8 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getLiveQuotes } from "../app/api/quotes/live/route.js";
-import { conversionStore } from "../lib/db/conversion-store.js";
-import { sendStore } from "../lib/db/send-store.js";
 
 test("Live quote endpoint requires the cron authorization token", async () => {
   const response = await getLiveQuotes(
@@ -16,13 +14,24 @@ test("Live quote endpoint requires the cron authorization token", async () => {
 
 test("Live quote endpoint returns both quote types without saving them", async (t) => {
   const previousSecret = process.env.CRON_SECRET;
+  const previousUri = process.env.MONGODB_URI;
+  const previousConnection = globalThis.fxMongo.connection;
   process.env.CRON_SECRET = "test-token";
+  process.env.MONGODB_URI = "mongodb://unused";
+  let databaseAccesses = 0;
+  globalThis.fxMongo.connection = Promise.resolve({
+    db() {
+      databaseAccesses++;
+      throw new Error("Live quotes must not access the database");
+    },
+  });
   t.after(() => {
     if (previousSecret === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = previousSecret;
+    if (previousUri === undefined) delete process.env.MONGODB_URI;
+    else process.env.MONGODB_URI = previousUri;
+    globalThis.fxMongo.connection = previousConnection;
   });
-  const conversionSave = t.mock.method(conversionStore, "save");
-  const sendSave = t.mock.method(sendStore, "save");
   t.mock.method(globalThis, "fetch", async (url, options) => {
     const parsed = new URL(url);
     if (parsed.hostname === "wise.com")
@@ -118,20 +127,16 @@ test("Live quote endpoint returns both quote types without saving them", async (
     }),
     async () => ({
       amounts: [100],
-      currencyPairs: {
+      convertCurrencyPairs: {
+        GB: [{ sourceCurrency: "GBP", currency: "EUR" }],
+        IE: [{ sourceCurrency: "GBP", currency: "EUR" }],
+      },
+      internationalPaymentsCurrencyPairs: {
         GB: [
-          {
-            sourceCurrency: "GBP",
-            currency: "EUR",
-            destinationCountry: "ES",
-          },
+          { sourceCurrency: "GBP", currency: "EUR", destinationCountry: "ES" },
         ],
         IE: [
-          {
-            sourceCurrency: "GBP",
-            currency: "EUR",
-            destinationCountry: "ES",
-          },
+          { sourceCurrency: "GBP", currency: "EUR", destinationCountry: "ES" },
         ],
       },
     }),
@@ -150,6 +155,5 @@ test("Live quote endpoint returns both quote types without saving them", async (
       .quotes.some((quote) => quote.provider === "Remitly"),
   );
   assert.ok(body.results.every((result) => !("storage" in result)));
-  assert.equal(conversionSave.mock.calls.length, 0);
-  assert.equal(sendSave.mock.calls.length, 0);
+  assert.equal(databaseAccesses, 0);
 });
