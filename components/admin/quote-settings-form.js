@@ -849,11 +849,6 @@ export default function QuoteSettingsForm({ settings }) {
           Saving changes…
         </p>
       )}
-      {!isDirty && !saveError && (
-        <p role="status" className="text-sm text-muted-foreground">
-          All changes saved.
-        </p>
-      )}
       <Card as="section" className="p-5 sm:p-6">
         <div>
           <h2 className="font-semibold">Currency pairs</h2>

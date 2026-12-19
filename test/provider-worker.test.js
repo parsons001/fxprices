@@ -74,12 +74,7 @@ function virtualClock() {
   };
 }
 
-function setup({
-  amounts = [100, 200, 300, 400, 500],
-  rate = 2,
-  update,
-  budgetMs,
-} = {}) {
+function setup({ amounts = [100, 200, 300, 400, 500], rate = 2, update } = {}) {
   const clock = virtualClock();
   const configuration = {
     amounts,
@@ -107,7 +102,8 @@ function setup({
   };
   const saved = new Map(),
     calls = [],
-    checkpoints = [];
+    checkpoints = [],
+    throttleStates = [];
   let active = 0,
     peak = 0;
   const clone = structuredClone;
@@ -121,6 +117,7 @@ function setup({
     recordState: async (_, attempts, throttle) => {
       run.attempts = clone(attempts);
       run.throttle = clone(throttle);
+      throttleStates.push({ at: clock.now(), throttle: clone(throttle) });
     },
     outcomes: async (_, contexts, start) =>
       contexts.map((_, offset) => saved.get(start + offset) ?? null),
@@ -154,7 +151,6 @@ function setup({
     expectedProvider: "Wise",
     now: clock.now,
     sleep: clock.sleep,
-    budgetMs,
     updates: {
       convert: async (context) => {
         calls.push({ amount: context.amount, at: clock.now() });
@@ -177,6 +173,7 @@ function setup({
     saved,
     calls,
     checkpoints,
+    throttleStates,
     execute: () => clock.run(worker(message)),
     run: () => clone(run),
     setRun: (change) => Object.assign(run, change),
@@ -290,9 +287,13 @@ test("429 pauses all launches and halves the rate even without Retry-After", asy
   });
   await s.execute();
   assert.equal(s.calls[1].at, 5000);
-  assert.equal(s.run().throttle.rate, 1);
-  for (let i = 2; i < s.calls.length; i++)
-    assert.ok(s.calls[i].at - s.calls[i - 1].at >= 1000);
+  assert.ok(
+    s.throttleStates.some(
+      ({ at, throttle }) => throttle.rate === 1 && throttle.cooldownUntil > at,
+    ),
+  );
+  assert.equal(s.run().throttle.rate, 2);
+  assert.ok(s.calls.slice(1).every((call) => call.at >= 5000));
 });
 
 test("simultaneous 429s extend cooldown without repeated rate reductions", async () => {
@@ -312,13 +313,23 @@ test("simultaneous 429s extend cooldown without repeated rate reductions", async
     },
   });
   await s.execute();
-  assert.equal(s.run().throttle.rate, 5);
+  assert.ok(
+    s.throttleStates.some(
+      ({ at, throttle }) => throttle.rate === 5 && throttle.cooldownUntil > at,
+    ),
+  );
+  const activeCooldownRates = s.throttleStates
+    .filter(({ at, throttle }) => throttle.cooldownUntil > at)
+    .map(({ throttle }) => throttle.rate);
+  assert.ok(activeCooldownRates.every((rate) => rate === 5));
+  assert.ok(s.run().throttle.rate >= 5);
+  assert.ok(s.run().throttle.rate <= 10);
   assert.ok(
     s.calls.filter((call) => call.at >= 1000).every((call) => call.at >= 7200),
   );
 });
 
-test("rate gradually recovers after sustained success but never above its ceiling", async () => {
+test("rate recovers after successful responses following cooldown, up to its ceiling", async () => {
   let limited = false;
   const s = setup({
     rate: 4,
@@ -331,12 +342,21 @@ test("rate gradually recovers after sustained success but never above its ceilin
       return success(context);
     },
   });
+  s.setRun({
+    throttle: {
+      rate: 4,
+      cooldownUntil: 0,
+      successes: 8,
+      recoverySince: 0,
+    },
+  });
   await s.execute();
-  assert.ok(s.run().throttle.rate > 2);
-  assert.ok(s.run().throttle.rate <= 4);
+  assert.equal(s.run().throttle.rate, 4);
+  assert.equal(s.run().throttle.successes, undefined);
+  assert.equal(s.run().throttle.recoverySince, undefined);
 });
 
-test("long Retry-After persists cooldown and adaptive rate without consuming attempts", async () => {
+test("long Retry-After persists cooldown without consuming attempts", async () => {
   let limited = false;
   const s = setup({
     amounts: [100, 200],
@@ -366,23 +386,15 @@ test("long Retry-After persists cooldown and adaptive rate without consuming att
   assert.ok(s.calls.slice(1).every((call) => call.at >= 600000));
 });
 
-test("time budget drains active requests and resumes without repeating saved outcomes", async () => {
+test("worker processes a run beyond the former work budget", async () => {
   const s = setup({
-    amounts: [100, 200, 300],
-    budgetMs: 1000,
-    update: async (context, success, clock) => {
-      await clock.sleep(context.amount === 100 ? 3000 : 50);
-      return success(context);
-    },
+    amounts: [100, 200],
+    rate: 0.005,
   });
-  await assert.rejects(s.execute(), ContinueProviderRun);
-  assert.equal(s.saved.size, 2);
-  assert.equal(s.run().progress.completed, 2);
   await s.execute();
-  assert.equal(s.calls.length, 3);
+  assert.equal(s.calls.length, 2);
+  assert.ok(s.clock.now() > 150_000);
   assert.equal(s.run().status, "success");
-  await s.execute();
-  assert.equal(s.calls.length, 3);
 });
 
 test("lost save acknowledgement reuses durable results and does not count twice", async () => {

@@ -1,5 +1,9 @@
 import ProviderRunDurationChart from "./provider-run-duration-chart.js";
-import { providerRunSeries } from "../../lib/quotes/cron-run-analytics.js";
+import {
+  groupProviderRuns,
+  providerRunDurationMs,
+  providerRunSeries,
+} from "../../lib/quotes/cron-run-analytics.js";
 import LocalizedDate from "../layout/localized-date.js";
 import { Card } from "../ui/card.js";
 
@@ -20,7 +24,106 @@ function Status({ status }) {
   );
 }
 
+function ProviderRunDetails({ run }) {
+  const runtimeMs = providerRunDurationMs(run);
+
+  return (
+    <details
+      open={["queued", "running"].includes(run.status)}
+      className="rounded-md border p-4"
+    >
+      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 text-sm">
+        <span className="flex items-center gap-3">
+          <strong>{run.provider}</strong>
+          <Status status={run.status} />
+        </span>
+        <span className="text-muted-foreground">
+          {run.progress.completed} / {run.progress.total} requests ·{" "}
+          {run.progress.failed} failed · {run.quotesRetrieved} quotes saved ·
+          Runtime{" "}
+          {Number.isFinite(runtimeMs)
+            ? `${(runtimeMs / 1000).toFixed(1)} seconds`
+            : "—"}
+        </span>
+      </summary>
+      <div className="mt-4 grid gap-3 border-t pt-4 text-sm">
+        <p className="text-muted-foreground">
+          {run.countries.join(", ")} · Up to {run.requestsPerSecond}{" "}
+          requests/second · Current rate{" "}
+          {run.throttle?.rate ?? run.requestsPerSecond}/second ·{" "}
+          {run.progress.succeeded} retrieved · {run.progress.pending} pending
+        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-muted/40">
+              <tr>
+                {[
+                  "Batch",
+                  "Status",
+                  "Requests",
+                  "Retrieved",
+                  "Failed",
+                  "Quotes saved",
+                  "Failure reasons",
+                ].map((label) => (
+                  <th key={label} className="px-3 py-2 font-medium">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {run.batches.map((batch) => (
+                <tr key={batch.index} className="border-t">
+                  <td className="px-3 py-2">{batch.index + 1}</td>
+                  <td className="px-3 py-2">
+                    <Status status={batch.status} />
+                  </td>
+                  <td className="px-3 py-2">{batch.total}</td>
+                  <td className="px-3 py-2">{batch.succeeded}</td>
+                  <td className="px-3 py-2">{batch.failed}</td>
+                  <td className="px-3 py-2">{batch.quotesRetrieved}</td>
+                  <td className="px-3 py-2">
+                    {batch.failures.length ? (
+                      <details>
+                        <summary className="cursor-pointer text-red-800">
+                          {batch.failures.length} errors
+                        </summary>
+                        <ul className="mt-2 space-y-2">
+                          {batch.failures.map((failure, index) => (
+                            <li key={index}>
+                              <p>
+                                {failure.senderCountry} · {failure.mode} ·{" "}
+                                {failure.amount} {failure.sourceCurrency} →{" "}
+                                {failure.currency} · {failure.attempts} attempts
+                              </p>
+                              <p className="text-red-800">{failure.reason}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!run.batches.length && (
+          <p className="text-muted-foreground">No batches completed yet.</p>
+        )}
+      </div>
+    </details>
+  );
+}
+
 export default function CronRunsAnalytics({ runs }) {
+  const groups = groupProviderRuns(runs).sort(
+    (a, b) => b.startedAt - a.startedAt,
+  );
+
   return (
     <div className="grid gap-5">
       <div>
@@ -34,100 +137,43 @@ export default function CronRunsAnalytics({ runs }) {
       {!runs.length && (
         <Card className="p-5">No provider runs recorded yet.</Card>
       )}
-      {runs.map((run) => (
+      {groups.map((group) => (
         <details
-          key={String(run._id)}
-          open={["queued", "running"].includes(run.status)}
+          key={group.key}
+          open={group.runs.some((run) =>
+            ["queued", "running"].includes(run.status),
+          )}
           className="rounded-lg border bg-card p-5"
         >
           <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 text-sm">
             <span className="flex items-center gap-3">
-              <strong>{run.provider}</strong>
-              <Status status={run.status} />
-              <LocalizedDate
-                value={run.startedAt.toISOString()}
-                options={{ dateStyle: "medium", timeStyle: "short" }}
-              />
+              {group.refreshId ? (
+                <strong>
+                  <LocalizedDate
+                    value={group.startedAt.toISOString()}
+                    options={{ dateStyle: "medium", timeStyle: "short" }}
+                  />
+                </strong>
+              ) : (
+                <strong>Unlinked provider run</strong>
+              )}
             </span>
-            <span className="text-muted-foreground">
-              {run.progress.completed} / {run.progress.total} requests ·{" "}
-              {run.progress.failed} failed · {run.quotesRetrieved} quotes saved
+            <span className="flex flex-wrap items-center gap-3">
+              {group.runs.map((run) => (
+                <span
+                  key={String(run._id)}
+                  className="inline-flex items-center gap-2"
+                >
+                  {run.provider}
+                  <Status status={run.status} />
+                </span>
+              ))}
             </span>
           </summary>
-          <div className="mt-4 grid gap-3 border-t pt-4 text-sm">
-            <p className="text-muted-foreground">
-              {run.countries.join(", ")} · Up to {run.requestsPerSecond}{" "}
-              requests/second · Current rate{" "}
-              {run.throttle?.rate ?? run.requestsPerSecond}/second ·{" "}
-              {run.progress.succeeded} retrieved · {run.progress.pending}{" "}
-              pending
-              {run.durationMs !== null &&
-                ` · ${(run.durationMs / 1000).toFixed(1)} seconds`}
-            </p>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-muted/40">
-                  <tr>
-                    {[
-                      "Batch",
-                      "Status",
-                      "Requests",
-                      "Retrieved",
-                      "Failed",
-                      "Quotes saved",
-                      "Failure reasons",
-                    ].map((label) => (
-                      <th key={label} className="px-3 py-2 font-medium">
-                        {label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {run.batches.map((batch) => (
-                    <tr key={batch.index} className="border-t">
-                      <td className="px-3 py-2">{batch.index + 1}</td>
-                      <td className="px-3 py-2">
-                        <Status status={batch.status} />
-                      </td>
-                      <td className="px-3 py-2">{batch.total}</td>
-                      <td className="px-3 py-2">{batch.succeeded}</td>
-                      <td className="px-3 py-2">{batch.failed}</td>
-                      <td className="px-3 py-2">{batch.quotesRetrieved}</td>
-                      <td className="px-3 py-2">
-                        {batch.failures.length ? (
-                          <details>
-                            <summary className="cursor-pointer text-red-800">
-                              {batch.failures.length} errors
-                            </summary>
-                            <ul className="mt-2 space-y-2">
-                              {batch.failures.map((failure, index) => (
-                                <li key={index}>
-                                  <p>
-                                    {failure.senderCountry} · {failure.mode} ·{" "}
-                                    {failure.amount} {failure.sourceCurrency} →{" "}
-                                    {failure.currency} · {failure.attempts}{" "}
-                                    attempts
-                                  </p>
-                                  <p className="text-red-800">
-                                    {failure.reason}
-                                  </p>
-                                </li>
-                              ))}
-                            </ul>
-                          </details>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {!run.batches.length && (
-              <p className="text-muted-foreground">No batches completed yet.</p>
-            )}
+          <div className="mt-4 grid gap-3 border-t pt-4">
+            {group.runs.map((run) => (
+              <ProviderRunDetails key={String(run._id)} run={run} />
+            ))}
           </div>
         </details>
       ))}
