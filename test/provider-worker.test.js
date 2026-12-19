@@ -125,7 +125,10 @@ function setup({ amounts = [100, 200, 300, 400, 500], rate = 2, update } = {}) {
       if (!saved.has(index)) saved.set(index, { ...clone(result), attempts });
     },
     checkpoint: async (_, contexts, outcomes) => {
-      Object.assign(run, summarizeProgress(contexts, outcomes));
+      Object.assign(
+        run,
+        summarizeProgress(contexts, outcomes, run.requestsPerSecond),
+      );
       checkpoints.push({ at: clock.now(), ...run.progress });
       return clone(run);
     },

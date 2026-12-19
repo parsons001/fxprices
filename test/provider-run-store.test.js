@@ -1,7 +1,10 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { ObjectId } from "mongodb";
-import { createProviderRunStore } from "../lib/jobs/provider-run-store.js";
+import {
+  createProviderRunStore,
+  summarizeProgress,
+} from "../lib/jobs/provider-run-store.js";
 let collections;
 let failAfter;
 const copy = (value) => {
@@ -179,6 +182,23 @@ const outcome = (failed = false) => ({
   quotes: failed ? [] : [{ provider: "Wise", rate: 1.2, receivedAmount: 120 }],
   errors: failed ? [{ provider: "Wise", message: "HTTP 429" }] : [],
 });
+
+test("reporting batch size matches configured requests per second", () => {
+  const contexts = Array.from({ length: 23 }, (_, amount) => ({
+    ...context,
+    amount,
+  }));
+  const batches = summarizeProgress(contexts, Array(23).fill(null), 10).batches;
+  assert.deepEqual(
+    batches.map(({ start, total }) => [start, total]),
+    [
+      [0, 10],
+      [10, 10],
+      [20, 3],
+    ],
+  );
+});
+
 beforeEach(() => {
   collections = {};
   failAfter = null;
