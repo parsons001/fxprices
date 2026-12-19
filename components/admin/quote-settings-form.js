@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
 import { Plus, X } from "lucide-react";
 import { SENDER_COUNTRIES } from "../../lib/config/sender-countries.js";
+import { MAX_CONCURRENT_REQUESTS } from "../../lib/config/quote-limits.js";
 import { money } from "../../lib/utils/format.js";
 import { Button } from "../ui/button.js";
 import { Card } from "../ui/card.js";
@@ -874,8 +875,9 @@ export default function QuoteSettingsForm({ settings }) {
       <Card as="section" className="p-5 sm:p-6">
         <h2 className="font-semibold">Provider request rates</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Requests start at the configured rate, up to a fixed limit of 10 in
-          flight per provider. Rate limits and retries share the same pacing.
+          Requests start at the configured rate, up to a fixed limit of{" "}
+          {MAX_CONCURRENT_REQUESTS} in flight per provider. Rate limits and
+          retries share the same pacing.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           {PROVIDERS.map((provider) => (
@@ -886,7 +888,7 @@ export default function QuoteSettingsForm({ settings }) {
                 <input
                   type="number"
                   min="1"
-                  max="100"
+                  max="200"
                   step="1"
                   className="h-10 rounded-md border bg-background px-3"
                   value={form.providerRequestsPerSecond[provider]}

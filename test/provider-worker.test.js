@@ -124,10 +124,11 @@ function setup({ amounts = [100, 200, 300, 400, 500], rate = 2, update } = {}) {
     saveOutcome: async (_, context, index, result, attempts) => {
       if (!saved.has(index)) saved.set(index, { ...clone(result), attempts });
     },
-    checkpoint: async (_, contexts, outcomes) => {
+    checkpoint: async (_, contexts, outcomes, timings) => {
       Object.assign(
         run,
         summarizeProgress(contexts, outcomes, run.requestsPerSecond),
+        { timings: clone(timings) },
       );
       checkpoints.push({ at: clock.now(), ...run.progress });
       return clone(run);
@@ -239,19 +240,108 @@ test("configured rate starts requests evenly below the safety cap", async () => 
 
 test("a fixed safety cap limits in-flight requests at high configured rates", async () => {
   const s = setup({
-    amounts: Array.from({ length: 12 }, (_, i) => i + 1),
-    rate: 100,
+    amounts: Array.from({ length: 205 }, (_, i) => i + 1),
+    rate: 200,
     update: async (context, success, clock) => {
       await clock.sleep(1000);
       return success(context);
     },
   });
   await s.execute();
-  assert.equal(s.peak(), 10);
-  assert.deepEqual(
-    s.calls.map((call) => call.at),
-    [...Array.from({ length: 10 }, (_, i) => i * 10), 1000, 1010],
-  );
+  assert.equal(s.peak(), 200);
+  assert.equal(s.calls.length, 205);
+  assert.equal(s.calls[199].at, 995);
+  assert.equal(s.calls[200].at, 1000);
+});
+
+test("records provider and database timings in the run checkpoint", async () => {
+  const s = setup({
+    amounts: [100],
+    update: async (context, success, clock) => {
+      await clock.sleep(40);
+      return success(context);
+    },
+  });
+  const recordState = s.store.recordState;
+  s.store.recordState = async (...args) => {
+    await s.clock.sleep(20);
+    return recordState(...args);
+  };
+  const saveOutcome = s.store.saveOutcome;
+  s.store.saveOutcome = async (...args) => {
+    await s.clock.sleep(25);
+    return saveOutcome(...args);
+  };
+
+  await s.execute();
+  assert.deepEqual(s.run().timings, {
+    providerCalls: 1,
+    providerMs: 40,
+    stateWrites: 3,
+    stateWriteMs: 60,
+    stateQueueMs: 0,
+    snapshotWrites: 1,
+    snapshotWriteMs: 25,
+    concurrencyWaitMs: 0,
+    peakInFlight: 1,
+  });
+});
+
+test("records time queued behind serialized state writes", async () => {
+  const s = setup({
+    amounts: [100, 200],
+    rate: 1000,
+    update: async (context, success, clock) => {
+      await clock.sleep(context.amount === 100 ? 100 : 90);
+      return success(context);
+    },
+  });
+  const recordState = s.store.recordState;
+  s.store.recordState = async (...args) => {
+    await s.clock.sleep(10);
+    return recordState(...args);
+  };
+  await s.execute();
+  assert.equal(s.run().timings.stateQueueMs, 9);
+});
+
+test("measures wall time waiting for a concurrency slot", async () => {
+  const s = setup({
+    amounts: Array.from({ length: 201 }, (_, i) => i + 1),
+    rate: 1000,
+    update: async (context, success, clock) => {
+      await clock.sleep(1000);
+      return success(context);
+    },
+  });
+  await s.execute();
+  assert.equal(s.run().timings.peakInFlight, 200);
+  assert.equal(s.run().timings.concurrencyWaitMs, 800);
+  assert.equal(s.run().timings.providerCalls, 201);
+});
+
+test("does not count a new cooldown as concurrency wait", async () => {
+  let limited = false;
+  const s = setup({
+    amounts: Array.from({ length: 201 }, (_, i) => i + 1),
+    rate: 1000,
+    update: async (context, success, clock) => {
+      if (context.amount === 1 && !limited) {
+        limited = true;
+        await clock.sleep(300);
+        throw Object.assign(new Error("HTTP 429"), { status: 429 });
+      }
+      await clock.sleep(1000);
+      return success(context);
+    },
+  });
+  const recordState = s.store.recordState;
+  s.store.recordState = async (...args) => {
+    if (args[2].cooldownUntil > s.clock.now()) await s.clock.sleep(50);
+    return recordState(...args);
+  };
+  await s.execute();
+  assert.equal(s.run().timings.concurrencyWaitMs, 100);
 });
 
 test("ordinary failures back off three attempts without blocking fresh requests", async () => {
@@ -381,11 +471,13 @@ test("long Retry-After persists cooldown without consuming attempts", async () =
   );
   assert.equal(s.run().throttle.cooldownUntil, 600000);
   assert.equal(s.run().attempts[0].count, 1);
+  assert.equal(s.run().timings.providerCalls, 1);
   await assert.rejects(s.execute(), ContinueProviderRun);
   assert.equal(s.calls.length, 1);
   s.clock.advance(600000);
   await s.execute();
   assert.equal(s.run().status, "success");
+  assert.equal(s.run().timings.providerCalls, 3);
   assert.ok(s.calls.slice(1).every((call) => call.at >= 600000));
 });
 

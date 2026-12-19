@@ -53,6 +53,37 @@ function ProviderRunDetails({ run }) {
           {run.throttle?.rate ?? run.requestsPerSecond}/second ·{" "}
           {run.progress.succeeded} retrieved · {run.progress.pending} pending
         </p>
+        {run.timings && (
+          <div className="grid gap-1 text-muted-foreground">
+            <p>
+              Quote attempts: {run.timings.providerCalls} · average{" "}
+              {run.timings.providerCalls
+                ? (run.timings.providerMs / run.timings.providerCalls).toFixed(
+                    0,
+                  )
+                : 0}{" "}
+              ms · total {(run.timings.providerMs / 1000).toFixed(1)} s
+            </p>
+            <p>
+              State writes: {run.timings.stateWrites} · database{" "}
+              {(run.timings.stateWriteMs / 1000).toFixed(1)} s · queued{" "}
+              {(run.timings.stateQueueMs / 1000).toFixed(1)} s
+            </p>
+            <p>
+              Snapshot writes: {run.timings.snapshotWrites} · total{" "}
+              {(run.timings.snapshotWriteMs / 1000).toFixed(1)} s · waiting for
+              an available slot:{" "}
+              {(run.timings.concurrencyWaitMs / 1000).toFixed(1)} s · peak in
+              flight: {run.timings.peakInFlight}
+            </p>
+            <p>
+              Attempt and write totals can overlap and are not portions of
+              runtime. An attempt can include multiple HTTP calls. Write times
+              include connection-pool waits; slot wait excludes time spent
+              performing other worker operations.
+            </p>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-muted/40">

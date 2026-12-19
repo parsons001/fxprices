@@ -275,6 +275,15 @@ test("lost batch acknowledgement cannot increment progress twice", async () => {
   assert.equal(saved.reason, undefined);
 });
 
+test("checkpoint persists timing measurements with progress", async () => {
+  const run = await claimed();
+  const timings = { providerCalls: 1, providerMs: 125 };
+  await store.checkpoint(run, [context], [outcome()], timings);
+  const saved = await store.run(String(run._id));
+  assert.deepEqual(saved.timings, timings);
+  assert.equal(saved.progress.completed, 1);
+});
+
 test("mixed outcomes persist batch context and failure reason, then finish partial", async () => {
   let run = await claimed();
   await store.saveOutcome(run, context, 0, outcome(), 1);
