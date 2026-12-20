@@ -50,6 +50,7 @@ Currency sections include provider tables and markup charts. Revolut fees are de
 - `PATCH /api/user-preferences`: saves the signed-in user's quote display preferences.
 - `POST /api/mcp`: OAuth-protected, read-only MCP server for inspecting both saved quote collections.
 - `GET /api/cron/update-quotes`: creates three provider runs for all supported sender countries and returns HTTP 202 with a shared `refreshId` and a `runs` array containing each provider’s `runId` and status. Requires `Authorization: Bearer <CRON_SECRET>`; missing or incorrect tokens return HTTP 401.
+- `POST /api/admin/provider-jobs`: starts an update for all providers. Requires an admin session.
 - `GET /api/admin/provider-jobs/:runId`: returns one provider run’s planned request count, batch progress, saved quote count and failure reasons. Requires an admin session.
 - `POST /api/admin/provider-jobs/:runId`: republishes an unfinished provider run. Requires an admin session.
 - `DELETE /api/admin/provider-jobs/:runId`: deletes a finished provider run and its linked quote snapshots. Requires an admin session; queued or running runs cannot be deleted.
@@ -189,7 +190,7 @@ Shared helpers handle HTTP requests, request timing and the fixed-budget calcula
 
 The provider files return quotes; they do not manage queues or write to MongoDB. `lib/quotes/update-conversion.js` and `update-send.js` select providers and apply exclusions.
 
-For background execution, follow `app/api/cron/update-quotes/route.js` → `lib/jobs/quote-queue.js` → `quote-worker.js`. `lib/jobs/provider-run-store.js` records provider and batch progress and saves each response. `lib/jobs/quote-plan.js` expands settings into provider requests. Provider update analytics, including previous provider runs and batch status, are in `app/admin/cron-runs/page.js` and `components/admin/cron-runs-analytics.js`.
+For background execution, follow `app/api/cron/update-quotes/route.js` → `lib/jobs/quote-queue.js` → `quote-worker.js`. `lib/jobs/provider-run-store.js` records provider and batch progress and saves each response. `lib/jobs/quote-plan.js` expands settings into provider requests. Provider update analytics, including previous provider runs and batch status, are in `app/admin/provider-jobs/page.js` and `components/admin/cron-runs-analytics.js`.
 
 ### Quote exclusions
 

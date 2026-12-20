@@ -4,11 +4,15 @@ import { Dialog } from "@base-ui/react/dialog";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "../ui/button.js";
 
-export default function ConfirmDeleteDialog({
+export default function ConfirmDialog({
   open,
   onOpenChange,
+  title = "Confirm deletion",
   description,
   onConfirm,
+  confirmLabel = "Delete",
+  pendingLabel = "Deleting…",
+  destructive = true,
   pending = false,
   error,
 }) {
@@ -23,9 +27,7 @@ export default function ConfirmDeleteDialog({
         <Dialog.Backdrop className="fixed inset-0 z-[60] bg-black/50 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
         <Dialog.Viewport className="fixed inset-0 z-[60] grid place-items-center p-4">
           <Dialog.Popup className="w-full max-w-sm rounded-lg border bg-background p-5 text-foreground shadow-xl outline-none data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0">
-            <Dialog.Title className="font-semibold">
-              Confirm deletion
-            </Dialog.Title>
+            <Dialog.Title className="font-semibold">{title}</Dialog.Title>
             <Dialog.Description className="mt-2 text-sm text-muted-foreground">
               {description}
             </Dialog.Description>
@@ -45,10 +47,14 @@ export default function ConfirmDeleteDialog({
               />
               <Button
                 type="button"
-                variant="destructive"
+                variant={destructive ? "destructive" : "default"}
                 disabled={pending}
                 aria-busy={pending}
-                className="bg-red-600 text-white hover:bg-red-700 hover:text-white"
+                className={
+                  destructive
+                    ? "bg-red-600 text-white hover:bg-red-700 hover:text-white"
+                    : undefined
+                }
                 onClick={onConfirm}
               >
                 {pending && (
@@ -57,7 +63,7 @@ export default function ConfirmDeleteDialog({
                     aria-hidden="true"
                   />
                 )}
-                {pending ? "Deleting…" : "Delete"}
+                {pending ? pendingLabel : confirmLabel}
               </Button>
             </div>
           </Dialog.Popup>

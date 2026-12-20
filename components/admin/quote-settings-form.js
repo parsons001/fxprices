@@ -8,7 +8,7 @@ import { MAX_CONCURRENT_REQUESTS } from "../../lib/config/quote-limits.js";
 import { money } from "../../lib/utils/format.js";
 import { Button } from "../ui/button.js";
 import { Card } from "../ui/card.js";
-import ConfirmDeleteDialog from "./confirm-delete-dialog.js";
+import ConfirmDialog from "./confirm-dialog.js";
 import {
   Drawer,
   DrawerClose,
@@ -40,7 +40,7 @@ function ConfirmDeleteButton({ label, description, onConfirm }) {
       >
         <X className="size-3.5" aria-hidden="true" />
       </button>
-      <ConfirmDeleteDialog
+      <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
         description={description}

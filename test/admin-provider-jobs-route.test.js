@@ -15,7 +15,17 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
   let session = null;
   let sessionError = false;
   let queueError = false;
+  let queueFailedProvider = null;
+  let settingsError = false;
   const published = [];
+  mock.module("../lib/config/currencies.js", {
+    namedExports: {
+      getCurrencySettings: async () => {
+        if (settingsError) throw new Error("Settings unavailable");
+        return { amounts: [100] };
+      },
+    },
+  });
   mock.module("../lib/auth.js", {
     namedExports: {
       getAuth: async () => ({
@@ -31,7 +41,8 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
   mock.module("../lib/jobs/quote-queue.js", {
     namedExports: {
       enqueueProviderRun: async (run, generation) => {
-        if (queueError) throw new Error("Queue unavailable");
+        if (queueError || run.provider === queueFailedProvider)
+          throw new Error("Queue unavailable");
         published.push({ run, generation });
       },
     },
@@ -40,6 +51,10 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
     await import("../lib/jobs/provider-run-store.js");
   const { GET, POST, DELETE } =
     await import("../app/api/admin/provider-jobs/[runId]/route.js");
+  const { POST: start } =
+    await import("../app/api/admin/provider-jobs/route.js");
+  const { GET: cronStart } =
+    await import("../app/api/cron/update-quotes/route.js");
   const previousUrl = process.env.BETTER_AUTH_URL;
   process.env.BETTER_AUTH_URL = "https://example.test";
   const context = { params: Promise.resolve({ runId: "id" }) };
@@ -141,6 +156,82 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
     assert.equal(published.length, 1);
     assert.deepEqual(published[0].run, run);
     assert.match(published[0].generation, /^[a-f\d-]{36}$/);
+  });
+
+  test("starting an update requires authorization and reports all provider outcomes", async (t) => {
+    const previousSecret = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = "test-secret";
+    t.after(() => {
+      if (previousSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = previousSecret;
+      queueFailedProvider = null;
+      settingsError = false;
+    });
+    const created = [];
+    published.length = 0;
+    t.mock.method(
+      providerRunStore,
+      "create",
+      async (provider, countries, configuration, refreshId) => {
+        created.push({ provider, countries, configuration, refreshId });
+        return { _id: provider, provider, status: "queued" };
+      },
+    );
+    t.mock.method(console, "error", () => {});
+
+    session = null;
+    assert.equal((await start(request("POST"))).status, 401);
+    session = { user: { role: "standard" } };
+    assert.equal((await start(request("POST"))).status, 403);
+    session = { user: { role: "admin" } };
+    assert.equal(
+      (await start(request("POST", "https://untrusted.test"))).status,
+      403,
+    );
+    assert.equal(created.length, 0);
+
+    const response = await start(request("POST"));
+    const result = await response.json();
+    assert.equal(response.status, 202);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(
+      result.runs.map((run) => run.provider),
+      ["Wise", "Revolut", "Remitly"],
+    );
+    assert.equal(published.length, 3);
+    assert.ok(
+      created.every(
+        (run) =>
+          run.refreshId === result.refreshId &&
+          run.countries.length > 0 &&
+          run.configuration.amounts[0] === 100,
+      ),
+    );
+
+    queueFailedProvider = "Wise";
+    const partial = await start(request("POST"));
+    assert.equal(partial.status, 503);
+    const partialResult = await partial.json();
+    assert.deepEqual(partialResult.runs[0], {
+      provider: "Wise",
+      runId: "Wise",
+      error: "Queue unavailable",
+    });
+    assert.equal(partialResult.runs[1].status, "queued");
+
+    const cronResponse = await cronStart(request("GET"));
+    assert.equal(cronResponse.status, 503);
+    assert.equal(
+      (await cronResponse.json()).runs[0].error,
+      "Queue unavailable",
+    );
+
+    settingsError = true;
+    const failure = await start(request("POST"));
+    assert.equal(failure.status, 503);
+    assert.deepEqual(await failure.json(), {
+      error: "Provider refresh could not be created.",
+    });
   });
 
   test("DELETE checks origin and reports deletion outcomes", async (t) => {

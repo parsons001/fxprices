@@ -8,6 +8,7 @@ import {
 import LocalizedDate from "../layout/localized-date.js";
 import { Card } from "../ui/card.js";
 import ProviderRunActions from "./provider-run-actions.js";
+import StartProviderUpdate from "./start-provider-update.js";
 
 function Status({ status }) {
   const styles = {
@@ -32,7 +33,7 @@ function ProviderRunDetails({ run }) {
 
   return (
     <details
-      open={["queued", "running"].includes(run.status)}
+      open={false}
       className="rounded-md border p-4"
     >
       <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 text-sm">
@@ -132,12 +133,16 @@ export default function CronRunsAnalytics({ runs }) {
 
   return (
     <div className="grid gap-5">
-      <div>
-        <h2 className="text-lg font-semibold">Provider runs</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Each refresh creates one run per provider. Progress counts configured
-          quote requests; saved quotes include all returned plan prices.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold">Provider runs</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Each refresh creates one run per provider. Progress counts
+            configured quote requests; saved quotes include all returned plan
+            prices.
+          </p>
+        </div>
+        <StartProviderUpdate />
       </div>
       <ProviderRunDurationChart data={providerRunSeries(runs)} />
       {!runs.length && (

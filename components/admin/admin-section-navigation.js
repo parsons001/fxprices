@@ -3,14 +3,14 @@ import Link from "next/link";
 const sections = [
   { id: "users", label: "Users", href: "/admin" },
   {
-    id: "cron-runs",
+    id: "provider-jobs",
     label: "Provider updates",
-    href: "/admin/cron-runs",
+    href: "/admin/provider-jobs",
   },
   {
-    id: "settings",
+    id: "provider-settings",
     label: "Provider settings",
-    href: "/admin/settings",
+    href: "/admin/provider-settings",
   },
 ];
 

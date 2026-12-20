@@ -60,6 +60,7 @@ if (process.env.ADMIN_API_AUTH_TEST !== "1") {
   const settings = await import("../app/api/admin/settings/route.js");
   const users = await import("../app/api/admin/users/[userId]/route.js");
   const jobs = await import("../app/api/admin/provider-jobs/[runId]/route.js");
+  const startJobs = await import("../app/api/admin/provider-jobs/route.js");
   const previousUrl = process.env.BETTER_AUTH_URL;
   process.env.BETTER_AUTH_URL = "https://example.test";
   const request = (method, body) =>
@@ -79,6 +80,7 @@ if (process.env.ADMIN_API_AUTH_TEST !== "1") {
       ["GET", settings.GET],
       ["PATCH", settings.PATCH],
       ["POST", users.POST],
+      ["POST", startJobs.POST],
       ["GET", jobs.GET],
       ["POST", jobs.POST],
       ["DELETE", jobs.DELETE],

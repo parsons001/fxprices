@@ -7,7 +7,7 @@ import PageHeading from "../../../components/layout/page-heading.js";
 export const metadata = { title: "Provider settings" };
 
 export default async function AdminQuoteSettingsPage() {
-  await requireAdminUser("/admin/settings");
+  await requireAdminUser("/admin/provider-settings");
   const settings = await getCurrencySettings();
 
   return (
@@ -18,7 +18,7 @@ export default async function AdminQuoteSettingsPage() {
         description="Manage users, provider updates, and provider settings."
       />
       <main className="mx-auto max-w-[1440px] px-4 pb-10 sm:px-6 lg:px-8">
-        <AdminSectionNavigation current="settings" />
+        <AdminSectionNavigation current="provider-settings" />
         <QuoteSettingsForm settings={settings} />
       </main>
     </>

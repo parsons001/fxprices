@@ -7,8 +7,8 @@ import RefreshActiveRuns from "../../../components/admin/refresh-active-runs.js"
 
 export const metadata = { title: "Provider updates" };
 
-export default async function AdminCronRunsPage() {
-  await requireAdminUser("/admin/cron-runs");
+export default async function AdminProviderJobsPage() {
+  await requireAdminUser("/admin/provider-jobs");
   const runs = await providerRunStore.latest();
 
   return (
@@ -20,7 +20,7 @@ export default async function AdminCronRunsPage() {
         description="Manage users and review provider update performance."
       />
       <main className="mx-auto max-w-[1440px] px-4 pb-10 sm:px-6 lg:px-8">
-        <AdminSectionNavigation current="cron-runs" />
+        <AdminSectionNavigation current="provider-jobs" />
         <CronRunsAnalytics runs={runs} />
       </main>
     </>

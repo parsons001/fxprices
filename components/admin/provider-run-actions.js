@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Menu } from "@base-ui/react/menu";
 import { Ellipsis } from "lucide-react";
 import { Button, buttonVariants } from "../ui/button.js";
-import ConfirmDeleteDialog from "./confirm-delete-dialog.js";
+import ConfirmDialog from "./confirm-dialog.js";
 
 export default function ProviderRunActions({ runId, provider, status }) {
   const router = useRouter();
@@ -77,7 +77,7 @@ export default function ProviderRunActions({ runId, provider, status }) {
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
-      <ConfirmDeleteDialog
+      <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         description={`Delete this ${provider} run and all its saved quotes? This cannot be undone.`}
