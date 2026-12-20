@@ -66,6 +66,8 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
   test("rejects malformed and duplicate schedule deliveries", async (t) => {
     const runs = new Map();
     const calls = [];
+    const logs = [];
+    t.mock.method(console, "log", (...args) => logs.push(args));
     published.length = 0;
     t.mock.method(
       providerRunStore,
@@ -93,10 +95,23 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
       400,
     );
     assert.equal(calls.length, 0);
+    assert.equal(logs.length, 0);
     assert.equal((await POST(request())).status, 200);
     assert.equal(runs.size, 3);
     assert.equal(published.length, 3);
+    assert.equal(logs[0][0], "Scheduled provider refresh result");
+    const loggedResult = JSON.parse(logs[0][1]);
+    assert.equal(loggedResult.scheduleExecutionId, "execution-one");
+    assert.ok(loggedResult.refreshId);
+    assert.deepEqual(
+      loggedResult.runs.map(({ provider, status }) => ({ provider, status })),
+      ["Wise", "Revolut", "Remitly"].map((provider) => ({
+        provider,
+        status: "queued",
+      })),
+    );
     await assert.rejects(POST(request()), /Duplicate scheduled provider run/);
+    assert.ok(JSON.parse(logs[1][1]).runs.every((run) => run.error));
     assert.deepEqual(calls.slice(0, 3), calls.slice(3, 6));
     assert.ok(calls.slice(0, 3).every(([, id]) => id === "execution-one"));
     assert.equal(published.length, 3);
@@ -106,6 +121,8 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
   });
 
   test("reports a partial enqueue failure", async (t) => {
+    const logs = [];
+    t.mock.method(console, "log", (...args) => logs.push(args));
     published.length = 0;
     failedProvider = "Wise";
     t.after(() => {
@@ -118,5 +135,10 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
     }));
     await assert.rejects(POST(request()), /Wise: Queue unavailable/);
     assert.equal(published.length, 2);
+    assert.deepEqual(JSON.parse(logs[0][1]).runs[0], {
+      provider: "Wise",
+      runId: "Wise",
+      error: "Queue unavailable",
+    });
   });
 }

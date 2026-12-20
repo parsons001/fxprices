@@ -725,7 +725,6 @@ export default function QuoteSettingsForm({ settings }) {
   const saveInFlight = useRef(false);
   const failedSnapshot = useRef("");
   formRef.current = form;
-  const isDirty = JSON.stringify(form) !== JSON.stringify(savedForm);
   const allCurrencyPairs = [
     ...Object.values(form.convertCurrencyPairs).flat(),
     ...Object.values(form.internationalPaymentsCurrencyPairs).flat(),
@@ -814,16 +813,6 @@ export default function QuoteSettingsForm({ settings }) {
           className="rounded-md bg-red-50 p-3 text-sm text-red-800"
         >
           {saveError}
-        </p>
-      )}
-      {isDirty && !saving && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Changes will save automatically.
-        </p>
-      )}
-      {saving && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Saving changes…
         </p>
       )}
       <Card as="section" className="p-5 sm:p-6">
