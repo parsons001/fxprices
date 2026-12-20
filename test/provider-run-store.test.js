@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { ObjectId } from "mongodb";
 import { createProviderRunStore } from "../lib/jobs/provider-run-store.js";
 
 function setup() {
@@ -20,6 +21,26 @@ function setup() {
   );
   const collection = {
     async insertOne(run) {
+      if (
+        rows.some(
+          (row) =>
+            row.refreshId === run.refreshId && row.provider === run.provider,
+        )
+      )
+        throw Object.assign(new Error("Duplicate provider refresh run"), {
+          code: 11000,
+        });
+      if (
+        run.scheduleExecutionId !== undefined &&
+        rows.some(
+          (row) =>
+            row.scheduleExecutionId === run.scheduleExecutionId &&
+            row.provider === run.provider,
+        )
+      )
+        throw Object.assign(new Error("Duplicate scheduled provider run"), {
+          code: 11000,
+        });
       rows.push(run);
     },
     async findOne({ _id }) {
@@ -107,6 +128,54 @@ test("empty runs finish immediately and invalid rates fail explicitly", async ()
   assert.equal(rows.length, 1);
 });
 
+test("rejects duplicate scheduled provider runs without resetting progress", async () => {
+  const { store, rows } = setup();
+  const run = await store.create(
+    "Wise",
+    ["GB"],
+    settings,
+    "refresh-one",
+    "execution-one",
+  );
+  assert.equal(run.scheduleExecutionId, "execution-one");
+  await store.update(run, { status: "running", quotesRetrieved: 10 });
+  await assert.rejects(
+    store.create("Wise", ["GB"], settings, "refresh-two", "execution-one"),
+    { code: 11000 },
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(run.status, "running");
+  assert.equal(run.quotesRetrieved, 10);
+  const otherProvider = await store.create(
+    "Revolut",
+    ["GB"],
+    settings,
+    "refresh-one",
+    "execution-one",
+  );
+  const otherRefresh = await store.create(
+    "Wise",
+    ["GB"],
+    settings,
+    "refresh-two",
+    "execution-two",
+  );
+  assert.notEqual(String(otherProvider._id), String(run._id));
+  assert.notEqual(String(otherRefresh._id), String(run._id));
+  assert.equal(rows.length, 3);
+});
+
+test("allows multiple manual runs for a provider", async () => {
+  const { store, rows } = setup();
+  await store.create("Wise", ["GB"], settings, "first");
+  await store.create("Wise", ["GB"], settings, "second");
+  await assert.rejects(store.create("Wise", ["GB"], settings, "first"), {
+    code: 11000,
+  });
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((run) => !Object.hasOwn(run, "scheduleExecutionId")));
+});
+
 test("updates a run and reports missing records", async () => {
   const { store } = setup();
   const run = await store.create("Wise", ["GB"], settings, "refresh");
@@ -116,6 +185,33 @@ test("updates a run and reports missing records", async () => {
     store.update({ ...run, provider: "Revolut" }, { status: "running" }),
     /not found/,
   );
+});
+
+test("finds the latest run for each provider without a global limit", async () => {
+  const rows = [
+    { _id: 1, provider: "Wise", startedAt: 1, quotesRetrieved: 5 },
+    { _id: 2, provider: "Wise", startedAt: 2, quotesRetrieved: 10 },
+    { _id: 3, provider: "Wise", startedAt: 2, quotesRetrieved: 12 },
+    { _id: 4, provider: "Revolut", startedAt: 0, quotesRetrieved: 20 },
+  ];
+  const store = createProviderRunStore(async () => ({
+    collection: () => ({
+      async findOne({ provider }, options) {
+        assert.deepEqual(options, {
+          projection: { _id: 0, quotesRetrieved: 1 },
+          sort: { startedAt: -1, _id: -1 },
+        });
+        const run = rows
+          .filter((row) => row.provider === provider)
+          .sort((a, b) => b.startedAt - a.startedAt || b._id - a._id)[0];
+        return run ? { quotesRetrieved: run.quotesRetrieved } : null;
+      },
+    }),
+  }));
+  assert.deepEqual(await store.latestByProvider(), [
+    { quotesRetrieved: 12 },
+    { quotesRetrieved: 20 },
+  ]);
 });
 
 test("deletes only a finished provider run and its linked snapshots", async () => {

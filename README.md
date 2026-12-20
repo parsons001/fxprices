@@ -49,15 +49,13 @@ Currency sections include provider tables and markup charts. Revolut fees are de
 - `GET /api/convert/meta`: supported currencies and amounts; requires a signed-in session.
 - `PATCH /api/user-preferences`: saves the signed-in user's quote display preferences.
 - `POST /api/mcp`: OAuth-protected, read-only MCP server for inspecting both saved quote collections.
-- `GET /api/cron/update-quotes`: creates three provider runs for all supported sender countries and returns HTTP 202 with a shared `refreshId` and a `runs` array containing each provider’s `runId` and status. Requires `Authorization: Bearer <CRON_SECRET>`; missing or incorrect tokens return HTTP 401.
-- `POST /api/admin/provider-jobs`: starts an update for all providers. Requires an admin session.
+- `POST /api/admin/provider-jobs`: starts an update for all providers and returns a shared `refreshId` and per-provider outcomes. Requires an admin session.
 - `GET /api/admin/provider-jobs/:runId`: returns one provider run’s planned request count, batch progress, saved quote count and failure reasons. Requires an admin session.
 - `POST /api/admin/provider-jobs/:runId`: republishes an unfinished provider run. Requires an admin session.
 - `DELETE /api/admin/provider-jobs/:runId`: deletes a finished provider run and its linked quote snapshots. Requires an admin session; queued or running runs cannot be deleted.
 - `app/page.js`: loads saved results on the server.
 - `components/`: converter filters, tables, notes and charts.
 - `lib/db/quote-store.js`: MongoDB snapshot reads.
-- `lib/db/quote-metrics.js`: all-time quote counts.
 - `lib/quotes/update-conversion.js` and `update-send.js`: select providers and fetch their results.
 - `lib/jobs/providers/revolut/conversion/pricing.js`: Revolut conversion and paid-plan calculations.
 
@@ -71,15 +69,15 @@ The Dashboard sidebar's ChatGPT card copies the MCP endpoint URL for adding FX C
 
 ## Vercel deployment
 
-Set `MONGODB_URI`, `MONGODB_DB` and `CRON_SECRET` in the deployment environment (or `.env.local` for local development). Standalone MongoDB is supported. The client sets `retryWrites: false`, and provider runs use individually atomic, repeatable writes rather than multi-document transactions. `CRON_SECRET` protects quote updates. MCP authorization uses the Better Auth configuration above; OAuth clients discover endpoints from the OAuth metadata routes and use the registered `mcp:read` scope. No Vercel cron schedule is configured.
+Set `MONGODB_URI` and `MONGODB_DB` in the deployment environment (or `.env.local` for local development). Standalone MongoDB is supported. The client sets `retryWrites: false`, and provider runs use individually atomic, repeatable writes rather than multi-document transactions. MCP authorization uses the Better Auth configuration above; OAuth clients discover endpoints from the OAuth metadata routes and use the registered `mcp:read` scope.
 
-Create the snapshot indexes, including those used for provider-run deletion, once per database before deployment:
+Create the snapshot indexes, including those used for provider-run deletion, and the unique provider-run indexes on `(refreshId, provider)` and `(scheduleExecutionId, provider)` before deployment:
 
 ```sh
 node --env-file=.env.local scripts/ensure-quote-indexes.js
 ```
 
-In deployment environments where MongoDB variables are already set, omit `--env-file=.env.local`. Index creation can increase database load while it runs.
+In deployment environments where MongoDB variables are already set, omit `--env-file=.env.local`. Index creation can increase database load while it runs. Resolve duplicate `(refreshId, provider)` values before creating the first unique index. The scheduled-execution index applies only to runs with a string schedule execution ID; resolve duplicate `(scheduleExecutionId, provider)` values before creating it.
 
 After deploying the simplified worker and stopping provider runs, migrate existing run documents and remove the old provider-lock and throttle indexes:
 
@@ -109,13 +107,15 @@ node --env-file=.env.local scripts/reset-quote-run-history.js
 
 The cleanup drops only `quote_jobs`, `cron_runs` and the unused `quote_metrics` counters. It preserves quote snapshots, settings and the new provider runs.
 
-Trigger a database update with the secret set in your shell environment:
+Vercel Schedules invokes the private provider-refresh function hourly in UTC. Each scheduled run records the execution ID; attempting to create another run for the same execution and provider fails instead of enqueueing it again. A duplicate delivery reports an error, and an existing run whose enqueue failed must be resumed manually. Vercel applies a jitter window, and function-target failures are not retried automatically. The schedule becomes active when deployed to production; new preview schedules start inactive. To test it locally with a current Vercel CLI:
 
 ```sh
-curl --header "Authorization: Bearer $CRON_SECRET" https://your-app.example/api/cron/update-quotes
+vercel dev
+# In another terminal:
+vercel schedules invoke provider-refresh --local
 ```
 
-Use a provider run ID from the trigger’s `runs` array to view or resume a run via `/api/admin/provider-jobs/:runId`. These requests require an admin session, not the cron secret.
+Admins can also start an update from Provider updates or via `POST /api/admin/provider-jobs`, then use a provider run ID to view or resume it via `/api/admin/provider-jobs/:runId`.
 
 Chart ranges include Last 24 hours and Last 7 days with UTC hourly points (multiple quotes within an hour are averaged per provider). The 30/60/90/180-day ranges show daily arithmetic mean markup per provider. Missing intervals remain gaps; table quotes remain individual snapshots.
 
@@ -123,13 +123,13 @@ Chart ranges include Last 24 hours and Last 7 days with UTC hourly points (multi
 
 The site navigation links to `/dashboard` (market overview), `/convert` (saved conversion charts and tables) and `/send` (saved bank-transfer comparisons). `/` redirects to `/dashboard`, preserving filter query parameters.
 
-Dashboard quote comparisons are cached for 30 minutes. All-time counts are read from MongoDB and are not cached by the snapshot store.
+Dashboard quote comparisons are cached for 30 minutes. The provider-run data points tile sums the saved quotes from the latest run for each provider.
 
 ## Send comparisons
 
 `/send` reuses the Convert filters, Graph/Table views, quote-date selection and hourly/daily chart aggregation. It reads only `send_snapshots` in MongoDB. `/api/send` and `/api/send/meta` require a signed-in session and provide read-only saved results and metadata. Add `days` to `/api/send` to return saved history for that range. No live provider requests are made when either page loads.
 
-The bearer-protected `/api/cron/update-quotes` queues updates for both Convert and Send. Its HTTP 202 response confirms acceptance, not completion; use each provider’s `runId` to inspect results and errors through the admin provider-jobs endpoint. There is no automatic Vercel schedule.
+The hourly schedule and admin provider-jobs endpoint queue updates for both Convert and Send. An HTTP 202 response confirms acceptance, not completion; use each provider’s `runId` to inspect results and errors through the admin provider-jobs endpoint.
 
 Send uses Wise `gateway/v1/price` with `BALANCE` funding and `BANK_TRANSFER` payout. Revolut uses `api/remittance/routes`, selecting `BANK` and the API's plan fees. Remitly uses the public `graphql-public` endpoint's `MarketingCalculatorEstimate` operation for its bank-deposit estimate; it is available only in Send. Source amounts use major source-currency units. Revolut received amounts deduct the API total fee from the source-currency budget before applying the quoted rate. No conversion-plan fee estimates are reused for transfers.
 
@@ -190,7 +190,7 @@ Shared helpers handle HTTP requests, request timing and the fixed-budget calcula
 
 The provider files return quotes; they do not manage queues or write to MongoDB. `lib/quotes/update-conversion.js` and `update-send.js` select providers and apply exclusions.
 
-For background execution, follow `app/api/cron/update-quotes/route.js` → `lib/jobs/quote-queue.js` → `quote-worker.js`. `lib/jobs/provider-run-store.js` records provider and batch progress and saves each response. `lib/jobs/quote-plan.js` expands settings into provider requests. Provider update analytics, including previous provider runs and batch status, are in `app/admin/provider-jobs/page.js` and `components/admin/cron-runs-analytics.js`.
+For background execution, follow `app/api/schedules/provider-refresh/route.js` or `app/api/admin/provider-jobs/route.js` → `lib/jobs/start-provider-refresh.js` → `lib/jobs/quote-queue.js` → `quote-worker.js`. `lib/jobs/provider-run-store.js` records provider and batch progress and saves each response. `lib/jobs/quote-plan.js` expands settings into provider requests. Provider update analytics, including previous provider runs and batch status, are in `app/admin/provider-jobs/page.js` and `components/admin/cron-runs-analytics.js`.
 
 ### Quote exclusions
 

@@ -33,6 +33,7 @@ try {
     {
       $project: {
         refreshId: 1,
+        scheduleExecutionId: 1,
         provider: 1,
         countries: 1,
         configuration: 1,

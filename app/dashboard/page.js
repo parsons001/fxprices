@@ -1,6 +1,5 @@
 import { unstable_cache } from "next/cache";
 import {
-  Activity,
   ArrowDown,
   ArrowUp,
   Building2,
@@ -11,7 +10,6 @@ import {
 } from "lucide-react";
 import { conversionStore } from "../../lib/db/quote-store.js";
 import { sendStore } from "../../lib/db/send-store.js";
-import { readQuoteDataPoints } from "../../lib/db/quote-metrics.js";
 import { providerRunStore } from "../../lib/jobs/provider-run-store.js";
 import { getCurrencySettings } from "../../lib/config/currencies.js";
 import { senderConfig } from "../../lib/config/sender-countries.js";
@@ -19,7 +17,7 @@ import { currencyPairsForCountry } from "../../lib/config/currency-pairs.js";
 import { resolveQuoteFilters } from "../../lib/quotes/quote-filters.js";
 import {
   configuredCurrencyPairCount,
-  savedQuoteCountForRun,
+  savedQuoteCountForRuns,
 } from "../../lib/quotes/dashboard-metrics.js";
 import { formatRate, money, quoteLabel } from "../../lib/utils/format.js";
 import { requireSignedInUser } from "../../lib/auth-session.js";
@@ -97,12 +95,7 @@ export default async function DashboardPage({ searchParams = {} }) {
     markets,
     sendMarketOptions,
   );
-  const [conversionAllTimeDataPoints, sendAllTimeDataPoints, latestRuns] =
-    await Promise.all([
-      readQuoteDataPoints("conversion_snapshots"),
-      readQuoteDataPoints("send_snapshots"),
-      providerRunStore.latest(1),
-    ]);
+  const latestRuns = await providerRunStore.latestByProvider();
   const snapshots = conversionSnapshots.filter(
     (snapshot) => snapshot.amount === Number(selectedAmount),
   );
@@ -111,8 +104,9 @@ export default async function DashboardPage({ searchParams = {} }) {
   );
   const allLatestSnapshots = [...conversionSnapshots, ...sendSnapshots];
   const currencyPairCount = configuredCurrencyPairCount(settings);
-  const lastRun = latestRuns[0] ?? null;
-  const lastRunDataPoints = lastRun ? savedQuoteCountForRun(lastRun) : null;
+  const lastRunDataPoints = latestRuns.length
+    ? savedQuoteCountForRuns(latestRuns)
+    : null;
   const providers = new Set(
     allLatestSnapshots.flatMap((snapshot) =>
       snapshot.quotes.map((quote) => quote.provider),
@@ -135,7 +129,7 @@ export default async function DashboardPage({ searchParams = {} }) {
       <main className="mx-auto max-w-[1440px] px-4 pb-10 sm:px-6 lg:px-8">
         <section
           aria-label="Market summary"
-          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5"
+          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
         >
           <SummaryCard
             label="Configured currency pairs"
@@ -144,36 +138,18 @@ export default async function DashboardPage({ searchParams = {} }) {
             Icon={Layers3}
           />
           <SummaryCard
-            label="Last provider run data points"
+            label="Latest provider runs data points"
             value={
               lastRunDataPoints === null
                 ? "No runs"
                 : lastRunDataPoints.toLocaleString("en-GB")
             }
             detail={
-              lastRun
-                ? `Saved quotes for ${lastRun.provider}`
+              latestRuns.length
+                ? "Saved quotes from each provider's latest run"
                 : "No quote updates recorded yet"
             }
             Icon={Database}
-          />
-          <SummaryCard
-            label="All-time data points"
-            value={
-              conversionAllTimeDataPoints === null ||
-              sendAllTimeDataPoints === null
-                ? "Pending"
-                : (
-                    conversionAllTimeDataPoints + sendAllTimeDataPoints
-                  ).toLocaleString("en-GB")
-            }
-            detail={
-              conversionAllTimeDataPoints === null ||
-              sendAllTimeDataPoints === null
-                ? "Count has not been initialized yet"
-                : "Provider quotes saved across all history"
-            }
-            Icon={Activity}
           />
           <SummaryCard
             label="Providers"

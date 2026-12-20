@@ -1,11 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-let latestPipeline;
 const latestFilters = [];
 let latestFindFilter;
 let recentSnapshots = [];
 let fallbackSnapshots = new Map();
-let dataPoints = 100;
 const db = {
   collection() {
     return {
@@ -25,16 +23,11 @@ const db = {
         assert.deepEqual(options, { sort: { fetchedAt: -1, _id: -1 } });
         return fallbackSnapshots.get(JSON.stringify(filter)) ?? null;
       },
-      aggregate(pipeline) {
-        latestPipeline = pipeline;
-        return { toArray: async () => [{ dataPoints }] };
-      },
     };
   },
 };
 globalThis.fxMongo = { connection: Promise.resolve({ db: () => db }) };
 const { createQuoteStore } = await import("../lib/db/quote-store.js");
-const { readQuoteDataPoints } = await import("../lib/db/quote-metrics.js");
 
 test("latest snapshot markets fall back to indexed point lookups", async (t) => {
   const previousUri = process.env.MONGODB_URI;
@@ -65,7 +58,6 @@ test("latest snapshot markets fall back to indexed point lookups", async (t) => 
   assert.deepEqual(latestFindFilter.sourceCurrency, "GBP");
   assert.deepEqual(latestFindFilter.currency, { $in: ["EUR", "USD"] });
   assert.deepEqual(latestFindFilter.amount, { $in: [100, 500] });
-  assert.equal(latestPipeline, undefined);
 });
 
 test("latest snapshot lookup batches recent provider results without per-market queries", async (t) => {
@@ -170,24 +162,4 @@ test("latest snapshot lookup requires an explicit market list", async (t) => {
   const store = createQuoteStore("indexed_latest_test");
   await assert.rejects(store.latest(), /Markets are required/);
   assert.deepEqual(await store.latest({ markets: [] }), []);
-});
-
-test("all-time quote count reads snapshots independently of run history", async (t) => {
-  const previous = process.env.MONGODB_URI;
-  process.env.MONGODB_URI = "mongodb://unused";
-  t.after(() => {
-    if (previous === undefined) delete process.env.MONGODB_URI;
-    else process.env.MONGODB_URI = previous;
-  });
-  assert.equal(await readQuoteDataPoints("conversion_snapshots"), 100);
-  dataPoints = 125;
-  assert.equal(await readQuoteDataPoints("conversion_snapshots"), 125);
-  assert.deepEqual(latestPipeline, [
-    {
-      $group: {
-        _id: null,
-        dataPoints: { $sum: { $size: { $ifNull: ["$quotes", []] } } },
-      },
-    },
-  ]);
 });

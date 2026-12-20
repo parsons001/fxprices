@@ -53,8 +53,6 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
     await import("../app/api/admin/provider-jobs/[runId]/route.js");
   const { POST: start } =
     await import("../app/api/admin/provider-jobs/route.js");
-  const { GET: cronStart } =
-    await import("../app/api/cron/update-quotes/route.js");
   const previousUrl = process.env.BETTER_AUTH_URL;
   process.env.BETTER_AUTH_URL = "https://example.test";
   const context = { params: Promise.resolve({ runId: "id" }) };
@@ -159,11 +157,7 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
   });
 
   test("starting an update requires authorization and reports all provider outcomes", async (t) => {
-    const previousSecret = process.env.CRON_SECRET;
-    process.env.CRON_SECRET = "test-secret";
     t.after(() => {
-      if (previousSecret === undefined) delete process.env.CRON_SECRET;
-      else process.env.CRON_SECRET = previousSecret;
       queueFailedProvider = null;
       settingsError = false;
     });
@@ -218,13 +212,6 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
       error: "Queue unavailable",
     });
     assert.equal(partialResult.runs[1].status, "queued");
-
-    const cronResponse = await cronStart(request("GET"));
-    assert.equal(cronResponse.status, 503);
-    assert.equal(
-      (await cronResponse.json()).runs[0].error,
-      "Queue unavailable",
-    );
 
     settingsError = true;
     const failure = await start(request("POST"));

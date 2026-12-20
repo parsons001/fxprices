@@ -4,7 +4,7 @@ import {
   enqueueProviderRun,
   PROVIDER_TOPICS,
 } from "../lib/jobs/quote-queue.js";
-import { GET as start } from "../app/api/cron/update-quotes/route.js";
+import { startProviderRefresh } from "../lib/jobs/start-provider-refresh.js";
 import { providerRunStore } from "../lib/jobs/provider-run-store.js";
 
 const run = {
@@ -41,10 +41,8 @@ test("empty provider runs do not publish a message", async () => {
   });
 });
 function configureSettings(t) {
-  const previous = process.env.CRON_SECRET;
   const previousUri = process.env.MONGODB_URI;
   const previousConnection = globalThis.fxMongo.connection;
-  process.env.CRON_SECRET = "test";
   process.env.MONGODB_URI = "mongodb://unused";
   globalThis.fxMongo.connection = Promise.resolve({
     db: () => ({
@@ -60,15 +58,13 @@ function configureSettings(t) {
     }),
   });
   t.after(() => {
-    if (previous === undefined) delete process.env.CRON_SECRET;
-    else process.env.CRON_SECRET = previous;
     if (previousUri === undefined) delete process.env.MONGODB_URI;
     else process.env.MONGODB_URI = previousUri;
     globalThis.fxMongo.connection = previousConnection;
   });
 }
 
-test("refreshes all sender countries regardless of country parameters", async (t) => {
+test("refreshes all sender countries", async (t) => {
   configureSettings(t);
   const created = [];
   t.mock.method(
@@ -79,30 +75,22 @@ test("refreshes all sender countries regardless of country parameters", async (t
       return { _id: provider, provider, status: "success", refreshId };
     },
   );
-  for (const query of ["", "?senderCountry=GB", "?senderCountry=ES"]) {
-    created.length = 0;
-    const response = await start(
-      new Request(`https://example.com/${query}`, {
-        headers: { authorization: "Bearer test" },
-      }),
-    );
-    assert.equal(response.status, 202);
-    assert.deepEqual(
-      (await response.json()).runs,
-      ["Wise", "Revolut", "Remitly"].map((provider) => ({
-        provider,
-        runId: provider,
-        status: "success",
-      })),
-    );
-    assert.deepEqual(
-      created.map(({ provider, countries }) => ({ provider, countries })),
-      ["Wise", "Revolut", "Remitly"].map((provider) => ({
-        provider,
-        countries: ["GB", "IE"],
-      })),
-    );
-  }
+  const result = await startProviderRefresh();
+  assert.deepEqual(
+    result.runs,
+    ["Wise", "Revolut", "Remitly"].map((provider) => ({
+      provider,
+      runId: provider,
+      status: "success",
+    })),
+  );
+  assert.deepEqual(
+    created.map(({ provider, countries }) => ({ provider, countries })),
+    ["Wise", "Revolut", "Remitly"].map((provider) => ({
+      provider,
+      countries: ["GB", "IE"],
+    })),
+  );
 });
 
 test("an enqueue failure returns run details without stopping other providers", async (t) => {
@@ -126,13 +114,7 @@ test("an enqueue failure returns run details without stopping other providers", 
       return record;
     },
   );
-  const response = await start(
-    new Request("https://example.com?senderCountry=GB", {
-      headers: { authorization: "Bearer test" },
-    }),
-  );
-  const body = await response.json();
-  assert.equal(response.status, 503);
+  const body = await startProviderRefresh();
   assert.deepEqual(attempted, ["Wise", "Revolut", "Remitly"]);
   assert.deepEqual(
     created.map((record) => record._id),

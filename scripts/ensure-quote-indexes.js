@@ -21,6 +21,16 @@ try {
       .createIndex({ senderCountry: 1, sourceCurrency: 1, fetchedAt: -1 });
   }
   await db.collection("provider_runs").createIndex({ startedAt: -1 });
+  await db
+    .collection("provider_runs")
+    .createIndex({ refreshId: 1, provider: 1 }, { unique: true });
+  await db.collection("provider_runs").createIndex(
+    { scheduleExecutionId: 1, provider: 1 },
+    {
+      unique: true,
+      partialFilterExpression: { scheduleExecutionId: { $type: "string" } },
+    },
+  );
   console.log("Quote indexes are ready");
 } finally {
   await client.close();

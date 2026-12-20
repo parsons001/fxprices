@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   configuredCurrencyPairCount,
-  savedQuoteCountForRun,
+  savedQuoteCountForRuns,
 } from "../lib/quotes/dashboard-metrics.js";
 
 test("Dashboard counts unique configured pairs across modes and countries", () => {
@@ -36,12 +36,15 @@ test("Dashboard counts unique configured pairs across modes and countries", () =
   );
 });
 
-test("Dashboard counts saved quotes in the latest provider run", () => {
+test("Dashboard totals saved quotes across the latest provider runs", () => {
   assert.equal(
-    savedQuoteCountForRun({
-      quotesRetrieved: 10,
-    }),
-    10,
+    savedQuoteCountForRuns([
+      { quotesRetrieved: 10 },
+      { quotesRetrieved: 5 },
+      { quotesRetrieved: 0 },
+      {},
+    ]),
+    15,
   );
-  assert.equal(savedQuoteCountForRun(null), 0);
+  assert.equal(savedQuoteCountForRuns([]), 0);
 });

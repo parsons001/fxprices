@@ -1,6 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
+    "app/api/schedules/provider-refresh/route.js": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    },
     "app/api/queues/quote-wise/route.js": {
       "experimentalTriggers": [
         {
@@ -27,6 +34,12 @@
           "maxConcurrency": 1
         }
       ]
+    }
+  },
+  "schedules": {
+    "provider-refresh": {
+      "schedule": "0 * * * *",
+      "function": "api/schedules/provider-refresh"
     }
   }
 }
