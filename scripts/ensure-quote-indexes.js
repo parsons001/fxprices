@@ -6,6 +6,7 @@ try {
   await client.connect();
   const db = client.db(process.env.MONGODB_DB || "fxprices_app");
   for (const name of ["conversion_snapshots", "send_snapshots"]) {
+    await db.collection(name).createIndex({ providerRunId: 1 });
     await db.collection(name).createIndex({
       senderCountry: 1,
       sourceCurrency: 1,

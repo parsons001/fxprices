@@ -7,6 +7,7 @@ import {
 } from "../../lib/quotes/cron-run-analytics.js";
 import LocalizedDate from "../layout/localized-date.js";
 import { Card } from "../ui/card.js";
+import ProviderRunActions from "./provider-run-actions.js";
 
 function Status({ status }) {
   const styles = {
@@ -39,12 +40,19 @@ function ProviderRunDetails({ run }) {
           <strong>{run.provider}</strong>
           <Status status={run.status} />
         </span>
-        <span className="text-muted-foreground">
-          {progress.completed} / {progress.total} requests · {progress.failed}{" "}
-          failed · {run.quotesRetrieved} quotes saved · Runtime{" "}
-          {Number.isFinite(runtimeMs)
-            ? `${(runtimeMs / 1000).toFixed(1)} seconds`
-            : "—"}
+        <span className="flex flex-wrap items-center gap-3">
+          <span className="text-muted-foreground">
+            {progress.completed} / {progress.total} requests · {progress.failed}{" "}
+            failed · {run.quotesRetrieved} quotes saved · Runtime{" "}
+            {Number.isFinite(runtimeMs)
+              ? `${(runtimeMs / 1000).toFixed(1)} seconds`
+              : "—"}
+          </span>
+          <ProviderRunActions
+            runId={String(run._id)}
+            provider={run.provider}
+            status={run.status}
+          />
         </span>
       </summary>
       <div className="mt-4 grid gap-3 border-t pt-4 text-sm">

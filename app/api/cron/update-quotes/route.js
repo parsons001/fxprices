@@ -31,17 +31,11 @@ export async function GET(request) {
             provider,
             runId: String(run._id),
             status: run.status,
-            statusUrl: `/api/cron/runs/${run._id}`,
           };
         } catch (error) {
           return {
             provider,
-            ...(run
-              ? {
-                  runId: String(run._id),
-                  statusUrl: `/api/cron/runs/${run._id}`,
-                }
-              : {}),
+            ...(run ? { runId: String(run._id) } : {}),
             error: error.message,
           };
         }

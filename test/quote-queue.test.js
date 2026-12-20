@@ -88,6 +88,14 @@ test("refreshes all sender countries regardless of country parameters", async (t
     );
     assert.equal(response.status, 202);
     assert.deepEqual(
+      (await response.json()).runs,
+      ["Wise", "Revolut", "Remitly"].map((provider) => ({
+        provider,
+        runId: provider,
+        status: "success",
+      })),
+    );
+    assert.deepEqual(
       created.map(({ provider, countries }) => ({ provider, countries })),
       ["Wise", "Revolut", "Remitly"].map((provider) => ({
         provider,
@@ -132,8 +140,9 @@ test("an enqueue failure returns run details without stopping other providers", 
   );
   assert.equal(new Set(created.map((record) => record.refreshId)).size, 1);
   assert.deepEqual(created[0].countries, ["GB", "IE"]);
-  assert.equal(body.runs[1].error, "Invalid quote provider");
-  assert.equal(body.runs[1].runId, "Revolut");
-  assert.equal(body.runs[1].statusUrl, "/api/cron/runs/Revolut");
-  assert.equal(body.runs[2].status, "success");
+  assert.deepEqual(body.runs, [
+    { provider: "Wise", runId: "Wise", status: "success" },
+    { provider: "Revolut", runId: "Revolut", error: "Invalid quote provider" },
+    { provider: "Remitly", runId: "Remitly", status: "success" },
+  ]);
 });

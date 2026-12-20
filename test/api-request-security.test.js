@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { withApiSession } from "../lib/api/session.js";
+import { withApiAdminSession, withApiSession } from "../lib/api/session.js";
 import { validateJsonRequest } from "../lib/api/request-origin.js";
 
 test("API session verification rejects missing sessions and reports auth failures", async (t) => {
@@ -24,6 +24,41 @@ test("API session verification rejects missing sessions and reports auth failure
   })(request);
   assert.equal(failed.status, 503);
   assert.ok(!(await failed.text()).includes("private auth details"));
+});
+
+test("admin API session checks return JSON errors and pass the session to handlers", async (t) => {
+  const request = new Request("https://example.com");
+  const context = { params: Promise.resolve({ userId: "2" }) };
+  const handler = (receivedRequest, session, receivedContext) => {
+    assert.equal(receivedRequest, request);
+    assert.equal(session.user.id, "1");
+    assert.equal(receivedContext, context);
+    return Response.json({ ok: true });
+  };
+  for (const [session, status, message] of [
+    [null, 401, "Authentication required."],
+    [{ user: { role: "standard" } }, 403, "Admin access required."],
+  ]) {
+    const response = await withApiAdminSession(handler, async () => session)(
+      request,
+      context,
+    );
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { error: message });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  t.mock.method(console, "error", () => {});
+  const failed = await withApiAdminSession(handler, async () => {
+    throw new Error("private auth details");
+  })(request, context);
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), {
+    error: "Authentication is temporarily unavailable.",
+  });
+  const success = await withApiAdminSession(handler, async () => ({
+    user: { id: "1", role: "admin" },
+  }))(request, context);
+  assert.equal(success.status, 200);
 });
 
 test("JSON changes require a trusted origin and content type", (t) => {

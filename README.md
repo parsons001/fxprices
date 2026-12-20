@@ -49,15 +49,18 @@ Currency sections include provider tables and markup charts. Revolut fees are de
 - `GET /api/convert/meta`: supported currencies and amounts; requires a signed-in session.
 - `PATCH /api/user-preferences`: saves the signed-in user's quote display preferences.
 - `POST /api/mcp`: OAuth-protected, read-only MCP server for inspecting both saved quote collections.
-- `GET /api/cron/update-quotes`: creates three provider runs for all supported sender countries and returns HTTP 202 with a shared `refreshId` and a `runs` array containing each provider’s `runId` and `statusUrl`. Requires `Authorization: Bearer <CRON_SECRET>`; missing or incorrect tokens return HTTP 401.
-- `GET /api/cron/runs/:runId`: returns one provider run’s planned request count, batch progress, saved quote count and failure reasons. Requires the same cron secret.
-- `POST /api/cron/runs/:runId`: republishes an unfinished provider run, reusing saved responses and batch checkpoints. Requires the same cron secret.
+- `GET /api/cron/update-quotes`: creates three provider runs for all supported sender countries and returns HTTP 202 with a shared `refreshId` and a `runs` array containing each provider’s `runId` and status. Requires `Authorization: Bearer <CRON_SECRET>`; missing or incorrect tokens return HTTP 401.
+- `GET /api/admin/provider-jobs/:runId`: returns one provider run’s planned request count, batch progress, saved quote count and failure reasons. Requires an admin session.
+- `POST /api/admin/provider-jobs/:runId`: republishes an unfinished provider run. Requires an admin session.
+- `DELETE /api/admin/provider-jobs/:runId`: deletes a finished provider run and its linked quote snapshots. Requires an admin session; queued or running runs cannot be deleted.
 - `app/page.js`: loads saved results on the server.
 - `components/`: converter filters, tables, notes and charts.
 - `lib/db/quote-store.js`: MongoDB snapshot reads.
 - `lib/db/quote-metrics.js`: all-time quote counts.
 - `lib/quotes/update-conversion.js` and `update-send.js`: select providers and fetch their results.
 - `lib/jobs/providers/revolut/conversion/pricing.js`: Revolut conversion and paid-plan calculations.
+
+Admin API endpoints return JSON errors for missing sessions (401), non-admin users (403), and session-verification failures (503).
 
 MCP clients connect to `https://<deployed-host>/api/mcp` using Streamable HTTP and OAuth 2.1 authorization-code flow with PKCE. Authorization uses the existing FX Compare sign-in and requires user consent for the `mcp:read` scope. OAuth discovery, protected-resource metadata, and dynamic client registration are enabled for MCP clients. `get_quote_database_overview` returns raw observation counts and date ranges by market. `list_quote_snapshots` returns paginated daily UTC averages from `conversion_snapshots` and `send_snapshots`, with country, currency, amount and date filters. Daily averages are grouped by market, provider and plan; each market/day record includes the average mid-market benchmark rate, and each quote includes its average provider rate, fee, recipient amount, and observation count. Results are cached for one hour. Pagination is capped at 100 daily records per page. The tools are read-only and cannot modify the database.
 
@@ -69,7 +72,7 @@ The Dashboard sidebar's ChatGPT card copies the MCP endpoint URL for adding FX C
 
 Set `MONGODB_URI`, `MONGODB_DB` and `CRON_SECRET` in the deployment environment (or `.env.local` for local development). Standalone MongoDB is supported. The client sets `retryWrites: false`, and provider runs use individually atomic, repeatable writes rather than multi-document transactions. `CRON_SECRET` protects quote updates. MCP authorization uses the Better Auth configuration above; OAuth clients discover endpoints from the OAuth metadata routes and use the registered `mcp:read` scope. No Vercel cron schedule is configured.
 
-Create the provider-aware snapshot indexes once per database before deployment:
+Create the snapshot indexes, including those used for provider-run deletion, once per database before deployment:
 
 ```sh
 node --env-file=.env.local scripts/ensure-quote-indexes.js
@@ -93,6 +96,8 @@ Configure `providerRequestsPerSecond` independently for each provider in admin q
 
 Batch size matches the provider's configured requests-per-second value. The worker waits for each batch to finish, saves its snapshots in bulk, and updates the run's batch results and quote count. Separate snapshot collections require separate writes. The run finishes success, partial or failed based on its batch results. Admin monitoring displays batch progress and quote counts, refreshing every ten seconds.
 
+Admins can delete a finished provider run and its linked snapshots from Provider updates. This does not delete the other providers' runs from the same refresh.
+
 The worker uses Vercel's default function duration and does not checkpoint individual requests or resume individual batches. If a queue message is redelivered after an interruption, the run starts again and can repeat provider requests; saved snapshots use deterministic IDs. Publishing errors return HTTP 503 with an outcome for every provider. POST to a run's resume URL to enqueue an unfinished run again. Terminal runs are not reopened; start a new refresh to try their failed requests.
 
 This is a fresh provider-run architecture. There is no migration or compatibility path for old queue messages. After deploying the new consumers and stopping old workers, remove the obsolete run collections with:
@@ -109,12 +114,7 @@ Trigger a database update with the secret set in your shell environment:
 curl --header "Authorization: Bearer $CRON_SECRET" https://your-app.example/api/cron/update-quotes
 ```
 
-Poll or resume using a provider run ID from the trigger’s `runs` array:
-
-```sh
-curl --header "Authorization: Bearer $CRON_SECRET" "https://your-app.example/api/cron/runs/$RUN_ID"
-curl --request POST --header "Authorization: Bearer $CRON_SECRET" "https://your-app.example/api/cron/runs/$RUN_ID"
-```
+Use a provider run ID from the trigger’s `runs` array to view or resume a run via `/api/admin/provider-jobs/:runId`. These requests require an admin session, not the cron secret.
 
 Chart ranges include Last 24 hours and Last 7 days with UTC hourly points (multiple quotes within an hour are averaged per provider). The 30/60/90/180-day ranges show daily arithmetic mean markup per provider. Missing intervals remain gaps; table quotes remain individual snapshots.
 
@@ -128,7 +128,7 @@ Dashboard quote comparisons are cached for 30 minutes. All-time counts are read 
 
 `/send` reuses the Convert filters, Graph/Table views, quote-date selection and hourly/daily chart aggregation. It reads only `send_snapshots` in MongoDB. `/api/send` and `/api/send/meta` require a signed-in session and provide read-only saved results and metadata. Add `days` to `/api/send` to return saved history for that range. No live provider requests are made when either page loads.
 
-The bearer-protected `/api/cron/update-quotes` queues updates for both Convert and Send. Its HTTP 202 response confirms acceptance, not completion; inspect each provider’s `statusUrl` for results and explicit provider errors. There is no automatic Vercel schedule.
+The bearer-protected `/api/cron/update-quotes` queues updates for both Convert and Send. Its HTTP 202 response confirms acceptance, not completion; use each provider’s `runId` to inspect results and errors through the admin provider-jobs endpoint. There is no automatic Vercel schedule.
 
 Send uses Wise `gateway/v1/price` with `BALANCE` funding and `BANK_TRANSFER` payout. Revolut uses `api/remittance/routes`, selecting `BANK` and the API's plan fees. Remitly uses the public `graphql-public` endpoint's `MarketingCalculatorEstimate` operation for its bank-deposit estimate; it is available only in Send. Source amounts use major source-currency units. Revolut received amounts deduct the API total fee from the source-currency budget before applying the quoted rate. No conversion-plan fee estimates are reused for transfers.
 

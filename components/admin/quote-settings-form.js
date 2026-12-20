@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Dialog } from "@base-ui/react/dialog";
 import { Plus, X } from "lucide-react";
 import { SENDER_COUNTRIES } from "../../lib/config/sender-countries.js";
 import { MAX_CONCURRENT_REQUESTS } from "../../lib/config/quote-limits.js";
 import { money } from "../../lib/utils/format.js";
 import { Button } from "../ui/button.js";
 import { Card } from "../ui/card.js";
+import ConfirmDeleteDialog from "./confirm-delete-dialog.js";
 import {
   Drawer,
   DrawerClose,
@@ -31,7 +31,7 @@ function ConfirmDeleteButton({ label, description, onConfirm }) {
   const [open, setOpen] = useState(false);
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <>
       <button
         type="button"
         onClick={() => setOpen(true)}
@@ -40,40 +40,16 @@ function ConfirmDeleteButton({ label, description, onConfirm }) {
       >
         <X className="size-3.5" aria-hidden="true" />
       </button>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-[60] bg-black/50 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
-        <Dialog.Viewport className="fixed inset-0 z-[60] grid place-items-center p-4">
-          <Dialog.Popup className="w-full max-w-sm rounded-lg border bg-background p-5 text-foreground shadow-xl outline-none data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0">
-            <Dialog.Title className="font-semibold">
-              Confirm deletion
-            </Dialog.Title>
-            <Dialog.Description className="mt-2 text-sm text-muted-foreground">
-              {description}
-            </Dialog.Description>
-            <div className="mt-6 flex justify-end gap-2">
-              <Dialog.Close
-                render={
-                  <Button type="button" variant="outline">
-                    Cancel
-                  </Button>
-                }
-              />
-              <Button
-                type="button"
-                variant="destructive"
-                className="bg-red-600 text-white hover:bg-red-700 hover:text-white"
-                onClick={() => {
-                  onConfirm();
-                  setOpen(false);
-                }}
-              >
-                Delete
-              </Button>
-            </div>
-          </Dialog.Popup>
-        </Dialog.Viewport>
-      </Dialog.Portal>
-    </Dialog.Root>
+      <ConfirmDeleteDialog
+        open={open}
+        onOpenChange={setOpen}
+        description={description}
+        onConfirm={() => {
+          onConfirm();
+          setOpen(false);
+        }}
+      />
+    </>
   );
 }
 

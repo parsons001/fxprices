@@ -1,13 +1,16 @@
 import { headers } from "next/headers";
-import { requireAdminUser } from "../../../../../lib/auth-session.js";
+import { withApiAdminSession } from "../../../../../lib/api/session.js";
 import { getAuth } from "../../../../../lib/auth.js";
 import { USER_ROLES } from "../../../../../lib/user-roles.js";
 import { validateJsonRequest } from "../../../../../lib/api/request-origin.js";
 
 const validRoles = new Set(Object.values(USER_ROLES));
 
-export async function POST(request, { params }) {
-  const session = await requireAdminUser("/admin");
+export const POST = withApiAdminSession(async function POST(
+  request,
+  session,
+  { params },
+) {
   const invalidRequest = validateJsonRequest(request);
   if (invalidRequest) return invalidRequest;
   const { userId } = await params;
@@ -76,4 +79,4 @@ export async function POST(request, { params }) {
   }
 
   return Response.json({ success: true });
-}
+});
