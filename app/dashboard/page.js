@@ -27,8 +27,6 @@ import PageHeading from "../../components/layout/page-heading.js";
 import RelativeTime from "../../components/layout/relative-time.js";
 import { Card } from "../../components/ui/card.js";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
 export const metadata = { title: "Market overview" };
 
 // Cache quotes and comparisons together. Authentication remains outside the

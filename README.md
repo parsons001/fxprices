@@ -47,11 +47,11 @@ Currency sections include provider tables and markup charts. Revolut fees are de
 
 - `GET /api/convert`: latest saved snapshots; optional `senderCountry`, `sourceCurrency`, `currency` and `amount` filters. Add `days` to return saved history for that range. Read-only; requires a signed-in session.
 - `GET /api/convert/meta`: supported currencies and amounts; requires a signed-in session.
+- `PATCH /api/user-preferences`: saves the signed-in user's quote display preferences.
 - `POST /api/mcp`: OAuth-protected, read-only MCP server for inspecting both saved quote collections.
-- `GET /api/cron/update-quotes`: creates three provider runs and returns HTTP 202 with a shared `refreshId` and a `runs` array containing each provider’s `runId` and `statusUrl`. Requires `Authorization: Bearer <CRON_SECRET>`; missing or incorrect tokens return HTTP 401.
+- `GET /api/cron/update-quotes`: creates three provider runs for all supported sender countries and returns HTTP 202 with a shared `refreshId` and a `runs` array containing each provider’s `runId` and `statusUrl`. Requires `Authorization: Bearer <CRON_SECRET>`; missing or incorrect tokens return HTTP 401.
 - `GET /api/cron/runs/:runId`: returns one provider run’s planned request count, batch progress, saved quote count and failure reasons. Requires the same cron secret.
 - `POST /api/cron/runs/:runId`: republishes an unfinished provider run, reusing saved responses and batch checkpoints. Requires the same cron secret.
-- `GET /api/quotes/live`: fetches the same conversion and bank-transfer quotes without saving them. Uses the same filters and authorization as the cron endpoint and returns the quote results in the response.
 - `app/page.js`: loads saved results on the server.
 - `components/`: converter filters, tables, notes and charts.
 - `lib/db/quote-store.js`: MongoDB snapshot reads.
@@ -77,21 +77,23 @@ node --env-file=.env.local scripts/ensure-quote-indexes.js
 
 In deployment environments where MongoDB variables are already set, omit `--env-file=.env.local`. Index creation can increase database load while it runs.
 
+After deploying the simplified worker and stopping provider runs, migrate existing run documents and remove the old provider-lock and throttle indexes:
+
+```sh
+node --env-file=.env.local scripts/remove-provider-run-legacy-fields.js
+```
+
+The migration refuses to run while provider runs are queued or running. It removes fields outside the current run and batch schemas.
+
 The refresh uses `@vercel/queue`. Deploy `vercel.json` with the `provider-refresh-wise`, `provider-refresh-revolut` and `provider-refresh-remitly` topics. Each topic has one concurrent consumer. Vercel supplies queue authentication in deployed functions. For local queue development, link the project with `vercel link`, pull credentials with `vercel env pull`, then use `npm run dev`. See [Vercel Queues setup](https://vercel.com/docs/queues/quickstart).
 
 Each refresh creates one `provider_runs` document and one queue message for each provider. The run stores its provider, countries, configuration snapshot, configured request rate, upfront request count, progress and batch outcomes. A shared refresh ID groups the three providers’ historical snapshots. A configured request is one mode/country/currency pair/amount for one provider; returned plan prices are counted separately in `quotesRetrieved`.
 
-Configure `providerRequestsPerSecond` independently for each provider in admin quote settings; it defaults to 10. Requests start evenly (10/second means one start every 100 ms), with a fixed internal cap of 200 in-flight requests per provider. Slow responses occupy their own slots without blocking other work. Fresh requests and retries share the same limiter. Ordinary failures retry after 5 and 10 seconds, up to three attempts total, without pausing unrelated requests.
+Configure `providerRequestsPerSecond` independently for each provider in admin quote settings; it defaults to 10. Requests start evenly (10/second means one start every 100 ms), with a fixed internal cap of 200 in-flight requests per provider. The rate applies to quote requests, which may each make multiple provider HTTP calls. Each request is attempted once; errors, including 429 responses, are recorded without retrying or pausing.
 
-A 429 halves the provider's current rate (down to 0.25 requests/second) and pauses new starts for at least five seconds. `Retry-After` (seconds or HTTP date) extends the pause when provided. Requests already in flight can finish and save. Multiple 429s during a cooldown extend it without repeatedly halving the rate. After the cooldown expires, each successful response raises the rate by one request/second, capped by the configured rate. Rate, pacing and cooldown state persist across deliveries and carry into later runs for the same provider. Long cooldowns yield the queue message instead of holding a function open.
+Batch size matches the provider's configured requests-per-second value. The worker waits for each batch to finish, saves its snapshots in bulk, and updates the run's batch results and quote count. Separate snapshot collections require separate writes. The run finishes success, partial or failed based on its batch results. Admin monitoring displays batch progress and quote counts, refreshing every ten seconds.
 
-Provider runs have a 330-second lease and a unique running-provider index. Workers have no shorter application work budget and run until completion, a long cooldown, or the 300-second function limit. Attempts are persisted before network calls. Deterministic snapshot IDs and absolute progress checkpoints prevent duplicate responses or counts after interrupted writes; an expired lease lets a later delivery resume unfinished work. Recovery skips saved results regardless of completion order; no batch cursor or per-quote job collection is used.
-
-Quotes are saved immediately. Progress updates approximately every five seconds and at delivery boundaries, including requests that finish out of order. Reporting batch size matches the provider's configured requests-per-second value; these groups do not control scheduling. Batches show queued/running/success/partial/failed status and contextual failure reasons. The provider run finishes success, partial or failed based on its saved outcomes. Admin monitoring displays the configured rate, current adaptive rate and quote counts, refreshing every ten seconds. All-time quote counts come from saved snapshots independently of run history.
-
-Run timings include quote attempt duration, serialized state-write queue and database time, snapshot-write time, peak in-flight requests, and scheduler wait time for a slot when a request is otherwise ready. An attempt includes quote processing and may make multiple provider HTTP calls. Slot wait excludes time spent performing other worker operations. Database timings include connection-pool waits but exclude checkpoints and other run-management operations. Attempt and write totals sum overlapping operations and should not be added together or compared directly to runtime. Timings are checkpointed with progress; work since the last checkpoint can be lost if a worker is interrupted, and runs recorded before instrumentation have no timings.
-
-Publishing errors return HTTP 503 with an outcome for every provider and a resume URL for each created run. Other providers are still queued. POST to a run’s resume URL to recover a publishing failure or expired queue message. Infrastructure/storage interruptions redeliver unfinished runs and reuse saved responses. Terminal runs are not reopened; start a new refresh to try their failed requests again.
+The worker uses Vercel's default function duration and does not checkpoint individual requests or resume individual batches. If a queue message is redelivered after an interruption, the run starts again and can repeat provider requests; saved snapshots use deterministic IDs. Publishing errors return HTTP 503 with an outcome for every provider. POST to a run's resume URL to enqueue an unfinished run again. Terminal runs are not reopened; start a new refresh to try their failed requests.
 
 This is a fresh provider-run architecture. There is no migration or compatibility path for old queue messages. After deploying the new consumers and stopping old workers, remove the obsolete run collections with:
 
@@ -101,11 +103,10 @@ node --env-file=.env.local scripts/reset-quote-run-history.js
 
 The cleanup drops only `quote_jobs`, `cron_runs` and the unused `quote_metrics` counters. It preserves quote snapshots, settings and the new provider runs.
 
-Trigger a database update or fetch quotes without saving with the secret set in your shell environment:
+Trigger a database update with the secret set in your shell environment:
 
 ```sh
 curl --header "Authorization: Bearer $CRON_SECRET" https://your-app.example/api/cron/update-quotes
-curl --header "Authorization: Bearer $CRON_SECRET" https://your-app.example/api/quotes/live
 ```
 
 Poll or resume using a provider run ID from the trigger’s `runs` array:

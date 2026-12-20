@@ -31,21 +31,13 @@ test("start, status and recovery require the cron secret before any database acc
   }
 });
 
-test("start rejects unsupported countries before creating a run", async (t) => {
-  const response = await start(
-    new Request("https://example.com?senderCountry=ES", {
-      headers: authorize(t),
-    }),
-  );
-  assert.equal(response.status, 400);
-});
-
-test("status exposes progress but omits the saved configuration", async (t) => {
+test("status exposes batches but omits configuration and old state", async (t) => {
   t.mock.method(providerRunStore, "run", async () => ({
     _id: "id",
     configuration: { private: "not for responses" },
     status: "running",
-    progress: { total: 5, completed: 2, pending: 3, failed: 1 },
+    batches: [{ total: 5, succeeded: 1, failed: 1 }],
+    progress: { pending: 3 },
     token: "private-token",
     attempts: {},
   }));
@@ -54,7 +46,8 @@ test("status exposes progress but omits the saved configuration", async (t) => {
     { params: Promise.resolve({ runId: "id" }) },
   );
   const body = await response.json();
-  assert.equal(body.progress.pending, 3);
+  assert.equal(body.batches[0].failed, 1);
+  assert.equal(body.progress, undefined);
   assert.equal(body.configuration, undefined);
   assert.equal(body.token, undefined);
   assert.equal(body.attempts, undefined);

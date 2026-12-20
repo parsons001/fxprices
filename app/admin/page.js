@@ -6,7 +6,6 @@ import AdminSectionNavigation from "../../components/admin/admin-section-navigat
 import PageHeading from "../../components/layout/page-heading.js";
 
 export const metadata = { title: "Admin" };
-export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
   const session = await requireAdminUser("/admin");

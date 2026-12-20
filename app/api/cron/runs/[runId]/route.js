@@ -9,10 +9,6 @@ import {
 } from "../../../../../lib/jobs/provider-run-store.js";
 import { enqueueProviderRun } from "../../../../../lib/jobs/quote-queue.js";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-export const maxDuration = 300;
-
 export async function GET(request, { params }) {
   if (!isCronAuthorized(request))
     return cronJson({ error: "Unauthorized" }, 401);
@@ -20,8 +16,29 @@ export async function GET(request, { params }) {
     const { runId } = await params;
     const run = await providerRunStore.run(runId);
     if (!run) return cronJson({ error: "Run not found" }, 404);
-    const { configuration, token, attempts, _id, leaseUntil, ...record } = run;
-    return cronJson({ runId, ...record });
+    const {
+      refreshId,
+      provider,
+      countries,
+      requestsPerSecond,
+      status,
+      startedAt,
+      completedAt,
+      quotesRetrieved,
+      batches,
+    } = run;
+    return cronJson({
+      runId,
+      refreshId,
+      provider,
+      countries,
+      requestsPerSecond,
+      status,
+      startedAt,
+      completedAt,
+      quotesRetrieved,
+      batches,
+    });
   } catch (error) {
     console.error("Provider run status unavailable", error);
     return cronJson({ error: "Run status unavailable" }, 503);

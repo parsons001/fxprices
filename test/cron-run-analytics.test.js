@@ -3,8 +3,21 @@ import assert from "node:assert/strict";
 import {
   groupProviderRuns,
   providerRunDurationMs,
+  providerRunProgress,
   providerRunSeries,
 } from "../lib/quotes/cron-run-analytics.js";
+
+test("derives provider progress from batch results", () => {
+  assert.deepEqual(
+    providerRunProgress({
+      batches: [
+        { total: 10, succeeded: 8, failed: 2 },
+        { total: 4, succeeded: 0, failed: 0 },
+      ],
+    }),
+    { total: 14, succeeded: 8, failed: 2, completed: 10, pending: 4 },
+  );
+});
 
 test("groups providers by refresh ID and leaves records without one separate", () => {
   const startedAt = new Date("2026-12-18T00:00:00Z");

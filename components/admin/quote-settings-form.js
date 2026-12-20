@@ -876,8 +876,8 @@ export default function QuoteSettingsForm({ settings }) {
         <h2 className="font-semibold">Provider request rates</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Requests start at the configured rate, up to a fixed limit of{" "}
-          {MAX_CONCURRENT_REQUESTS} in flight per provider. Rate limits and
-          retries share the same pacing.
+          {MAX_CONCURRENT_REQUESTS} in flight per provider. Each request is
+          attempted once.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           {PROVIDERS.map((provider) => (

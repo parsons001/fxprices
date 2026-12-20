@@ -2,6 +2,7 @@ import ProviderRunDurationChart from "./provider-run-duration-chart.js";
 import {
   groupProviderRuns,
   providerRunDurationMs,
+  providerRunProgress,
   providerRunSeries,
 } from "../../lib/quotes/cron-run-analytics.js";
 import LocalizedDate from "../layout/localized-date.js";
@@ -26,6 +27,7 @@ function Status({ status }) {
 
 function ProviderRunDetails({ run }) {
   const runtimeMs = providerRunDurationMs(run);
+  const progress = providerRunProgress(run);
 
   return (
     <details
@@ -38,9 +40,8 @@ function ProviderRunDetails({ run }) {
           <Status status={run.status} />
         </span>
         <span className="text-muted-foreground">
-          {run.progress.completed} / {run.progress.total} requests ·{" "}
-          {run.progress.failed} failed · {run.quotesRetrieved} quotes saved ·
-          Runtime{" "}
+          {progress.completed} / {progress.total} requests · {progress.failed}{" "}
+          failed · {run.quotesRetrieved} quotes saved · Runtime{" "}
           {Number.isFinite(runtimeMs)
             ? `${(runtimeMs / 1000).toFixed(1)} seconds`
             : "—"}
@@ -49,41 +50,9 @@ function ProviderRunDetails({ run }) {
       <div className="mt-4 grid gap-3 border-t pt-4 text-sm">
         <p className="text-muted-foreground">
           {run.countries.join(", ")} · Up to {run.requestsPerSecond}{" "}
-          requests/second · Current rate{" "}
-          {run.throttle?.rate ?? run.requestsPerSecond}/second ·{" "}
-          {run.progress.succeeded} retrieved · {run.progress.pending} pending
+          requests/second · {progress.succeeded} retrieved · {progress.pending}{" "}
+          pending
         </p>
-        {run.timings && (
-          <div className="grid gap-1 text-muted-foreground">
-            <p>
-              Quote attempts: {run.timings.providerCalls} · average{" "}
-              {run.timings.providerCalls
-                ? (run.timings.providerMs / run.timings.providerCalls).toFixed(
-                    0,
-                  )
-                : 0}{" "}
-              ms · total {(run.timings.providerMs / 1000).toFixed(1)} s
-            </p>
-            <p>
-              State writes: {run.timings.stateWrites} · database{" "}
-              {(run.timings.stateWriteMs / 1000).toFixed(1)} s · queued{" "}
-              {(run.timings.stateQueueMs / 1000).toFixed(1)} s
-            </p>
-            <p>
-              Snapshot writes: {run.timings.snapshotWrites} · total{" "}
-              {(run.timings.snapshotWriteMs / 1000).toFixed(1)} s · waiting for
-              an available slot:{" "}
-              {(run.timings.concurrencyWaitMs / 1000).toFixed(1)} s · peak in
-              flight: {run.timings.peakInFlight}
-            </p>
-            <p>
-              Attempt and write totals can overlap and are not portions of
-              runtime. An attempt can include multiple HTTP calls. Write times
-              include connection-pool waits; slot wait excludes time spent
-              performing other worker operations.
-            </p>
-          </div>
-        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-muted/40">
@@ -94,7 +63,6 @@ function ProviderRunDetails({ run }) {
                   "Requests",
                   "Retrieved",
                   "Failed",
-                  "Quotes saved",
                   "Failure reasons",
                 ].map((label) => (
                   <th key={label} className="px-3 py-2 font-medium">
@@ -104,16 +72,15 @@ function ProviderRunDetails({ run }) {
               </tr>
             </thead>
             <tbody>
-              {run.batches.map((batch) => (
-                <tr key={batch.index} className="border-t">
-                  <td className="px-3 py-2">{batch.index + 1}</td>
+              {run.batches.map((batch, index) => (
+                <tr key={index} className="border-t">
+                  <td className="px-3 py-2">{index + 1}</td>
                   <td className="px-3 py-2">
                     <Status status={batch.status} />
                   </td>
                   <td className="px-3 py-2">{batch.total}</td>
                   <td className="px-3 py-2">{batch.succeeded}</td>
                   <td className="px-3 py-2">{batch.failed}</td>
-                  <td className="px-3 py-2">{batch.quotesRetrieved}</td>
                   <td className="px-3 py-2">
                     {batch.failures.length ? (
                       <details>
@@ -126,7 +93,7 @@ function ProviderRunDetails({ run }) {
                               <p>
                                 {failure.senderCountry} · {failure.mode} ·{" "}
                                 {failure.amount} {failure.sourceCurrency} →{" "}
-                                {failure.currency} · {failure.attempts} attempts
+                                {failure.currency}
                               </p>
                               <p className="text-red-800">{failure.reason}</p>
                             </li>

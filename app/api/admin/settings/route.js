@@ -6,9 +6,6 @@ import {
   saveCurrencySettings,
 } from "../../../../lib/config/currencies.js";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 export async function GET() {
   await requireAdminUser("/admin/settings");
   return Response.json(await getCurrencySettings(), {

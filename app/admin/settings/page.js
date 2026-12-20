@@ -5,7 +5,6 @@ import QuoteSettingsForm from "../../../components/admin/quote-settings-form.js"
 import PageHeading from "../../../components/layout/page-heading.js";
 
 export const metadata = { title: "Provider settings" };
-export const dynamic = "force-dynamic";
 
 export default async function AdminQuoteSettingsPage() {
   await requireAdminUser("/admin/settings");

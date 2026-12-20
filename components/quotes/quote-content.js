@@ -109,7 +109,7 @@ export default function QuoteContent({
     preferenceSaveQueue.current = preferenceSaveQueue.current
       .catch(() => {})
       .then(async () => {
-        const response = await fetch("/api/quote-preferences", {
+        const response = await fetch("/api/user-preferences", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(preferences),

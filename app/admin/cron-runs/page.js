@@ -6,7 +6,6 @@ import PageHeading from "../../../components/layout/page-heading.js";
 import RefreshActiveRuns from "../../../components/admin/refresh-active-runs.js";
 
 export const metadata = { title: "Provider updates" };
-export const dynamic = "force-dynamic";
 
 export default async function AdminCronRunsPage() {
   await requireAdminUser("/admin/cron-runs");

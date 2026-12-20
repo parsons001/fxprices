@@ -12,7 +12,6 @@ import { Button } from "../../../../components/ui/button.js";
 import { Card } from "../../../../components/ui/card.js";
 
 export const metadata = { title: "Admin user details" };
-export const dynamic = "force-dynamic";
 
 function toISOString(value) {
   return value instanceof Date && !Number.isNaN(value.valueOf())

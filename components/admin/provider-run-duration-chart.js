@@ -39,7 +39,7 @@ export default function ProviderRunDurationChart({ data }) {
       <h3 className="font-semibold">Provider time per run</h3>
       <p className="mt-1 text-sm text-muted-foreground">
         Elapsed time from provider run creation to completion, including queue
-        waits and retry backoff. Active runs are shown as gaps.
+        waits. Active runs are shown as gaps.
       </p>
       <ChartContainer
         config={chartConfig}
