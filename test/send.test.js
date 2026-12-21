@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { sendQuotes } from "../lib/jobs/providers/wise/send/pricing.js";
 import { sendQuotes as revolutQuotes } from "../lib/jobs/providers/revolut/send/pricing.js";
 import { fetchSendData } from "../lib/jobs/providers/remitly/send/api.js";
+import { fetchSendData as fetchLemfiSendData } from "../lib/jobs/providers/lemfi/send/api.js";
+import { sendQuotes as lemfiQuotes } from "../lib/jobs/providers/lemfi/send/pricing.js";
 import { alpha2ToAlpha3, alpha3ToAlpha2 } from "../lib/utils/country-codes.js";
 import { updateSend } from "../lib/quotes/update-send.js";
 import { snapshotDocument } from "../lib/quotes/quote-schema.js";
@@ -64,6 +66,81 @@ const remitly = {
     },
   },
 };
+
+test("LemFi requests the configured source country and currency pair", async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    requests.push(new URL(url));
+    return Response.json({ data: {} });
+  });
+  for (const [senderCountry, sourceCurrency] of [
+    ["GB", "GBP"],
+    ["IE", "EUR"],
+  ]) {
+    await fetchLemfiSendData({
+      senderCountry,
+      sourceCurrency,
+      currency: "NGN",
+    });
+  }
+  assert.deepEqual(
+    requests.map((url) => [
+      url.origin,
+      url.pathname,
+      Object.fromEntries(url.searchParams),
+    ]),
+    [
+      [
+        "https://lemfi.com",
+        "/api/exchange-quote",
+        { from: "GBP", to: "NGN", country: "United Kingdom", lang: "en" },
+      ],
+      [
+        "https://lemfi.com",
+        "/api/exchange-quote",
+        { from: "EUR", to: "NGN", country: "Ireland", lang: "en" },
+      ],
+    ],
+  );
+});
+
+test("LemFi uses the regular decoded rate without incorporating fees or promotions", () => {
+  const response = {
+    data: {
+      exchange_from: "GBP",
+      exchange_to: "INR",
+      rate: "3.20228930858954670582588e+21",
+      ID: "b2bbb71d-4f03-4b50-a172-8e57bf5901d2",
+      transaction_fee: 1.25,
+      promotion_rate: { rate: "3.21178842934559672148008e+21" },
+    },
+  };
+  const [quote] = lemfiQuotes(response, {
+    amount: 100,
+    sourceCurrency: "GBP",
+    currency: "INR",
+  });
+  assert.ok(Math.abs(quote.rate - 117.99) < 1e-10);
+  assert.equal(quote.receivedAmount, 11799);
+  assert.equal(quote.sourceAmount, 100);
+  assert.equal(quote.estimated, true);
+  assert.equal(quote.feeGbp, undefined);
+  for (const data of [
+    { ...response.data, ID: "abc" },
+    { ...response.data, rate: "invalid" },
+    { ...response.data, rate: "0" },
+    { ...response.data, exchange_to: "USD" },
+  ]) {
+    assert.throws(
+      () =>
+        lemfiQuotes(
+          { data },
+          { amount: 100, sourceCurrency: "GBP", currency: "INR" },
+        ),
+      /LemFi exchange rate unavailable/,
+    );
+  }
+});
 
 test("ISO-2 and ISO-3 country codes map in both directions", () => {
   assert.equal(alpha2ToAlpha3("ng"), "NGA");
@@ -305,6 +382,17 @@ test("Send preserves country routing, amount units and provider errors", async (
         },
       });
     }
+    if (u.hostname === "lemfi.com") {
+      return Response.json({
+        data: {
+          exchange_from: "GBP",
+          exchange_to: "EUR",
+          rate: "120",
+          ID: "a100-b",
+          transaction_fee: 2,
+        },
+      });
+    }
     assert.equal(u.searchParams.get("amount"), "10000");
     assert.equal(u.searchParams.get("recipientCountry"), "ES");
     assert.equal(options.headers["locale-code"], "en-GB");
@@ -319,7 +407,11 @@ test("Send preserves country routing, amount units and provider errors", async (
   };
   const result = await updateSend(context);
   const snapshot = snapshotDocument(result);
-  assert.equal(result.quotes.length, 3);
+  assert.equal(result.quotes.length, 4);
+  assert.equal(
+    snapshot.quotes.find(({ provider }) => provider === "LemFi").displayedFee,
+    null,
+  );
   assert.equal(
     snapshot.quotes.find(({ provider }) => provider === "Wise").transferFee,
     0.4,
@@ -358,13 +450,14 @@ test("Send preserves country routing, amount units and provider errors", async (
       { provider: "Wise", status: "success", timed: true },
       { provider: "Revolut", status: "success", timed: true },
       { provider: "Remitly", status: "success", timed: true },
+      { provider: "LemFi", status: "success", timed: true },
     ],
   );
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({}, { status: 503 }),
   );
   const failed = await updateSend(context);
-  assert.equal(failed.errors.length, 3);
+  assert.equal(failed.errors.length, 4);
   assert.ok(
     failed.providerResults.every((provider) => provider.status === "failed"),
   );

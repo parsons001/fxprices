@@ -91,6 +91,7 @@ test("excluded Revolut send makes no request or error while Wise still runs", as
       quoteExclusions: parseQuoteExclusions([
         context,
         { ...context, provider: "Remitly" },
+        { ...context, provider: "LemFi" },
       ]),
       amounts: [100],
       internationalPaymentsCurrencyPairs: {

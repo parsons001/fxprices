@@ -62,8 +62,8 @@ export default function QuoteTable({
               Provider quotes
             </h3>
             <p className="text-sm leading-6 text-muted-foreground">
-              {quoteDate ? formatDate(quoteDate) : "No quote selected"} · Fees
-              included in the budget
+              {quoteDate ? formatDate(quoteDate) : "No quote selected"} ·
+              Available fees included in the budget
             </p>
           </div>
           {dates.length ? (

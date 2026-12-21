@@ -34,6 +34,15 @@
           "maxConcurrency": 1
         }
       ]
+    },
+    "app/api/queues/quote-lemfi/route.js": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "provider-refresh-lemfi",
+          "maxConcurrency": 1
+        }
+      ]
     }
   },
   "schedules": {

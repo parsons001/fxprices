@@ -135,7 +135,9 @@ export default function QuoteContent({
       ? [
           ...new Set([
             ...providers,
-            ...sharedProviders.filter((p) => p === "Remitly"),
+            ...sharedProviders.filter(
+              (p) => !DEFAULT_SELECTED_PROVIDERS.includes(p),
+            ),
           ]),
         ]
       : providers;

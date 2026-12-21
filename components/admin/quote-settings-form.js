@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "../ui/select.js";
 
-const PROVIDERS = ["Wise", "Revolut", "Remitly"];
+const PROVIDERS = ["Wise", "Revolut", "Remitly", "LemFi"];
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 
 function ConfirmDeleteButton({ label, description, onConfirm }) {

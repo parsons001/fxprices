@@ -168,3 +168,17 @@ test("Remitly is selectable only for send quotes", () => {
     ["Remitly"],
   );
 });
+
+test("LemFi is selectable only for international payments", () => {
+  assert.equal(
+    quoteFilterOptions("convert").some(({ value }) => value === "LemFi"),
+    false,
+  );
+  assert.equal(
+    quoteFilterOptions("send").some(({ value }) => value === "LemFi"),
+    true,
+  );
+  assert.deepEqual(resolveSelectedProviders({ providers: "LemFi" }, "send"), [
+    "LemFi",
+  ]);
+});
