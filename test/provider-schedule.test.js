@@ -97,27 +97,28 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
     assert.equal(calls.length, 0);
     assert.equal(logs.length, 0);
     assert.equal((await POST(request())).status, 200);
-    assert.equal(runs.size, 4);
-    assert.equal(published.length, 4);
-    assert.equal(logs[0][0], "Scheduled provider refresh result");
-    const loggedResult = JSON.parse(logs[0][1]);
+    assert.equal(runs.size, 5);
+    assert.equal(published.length, 5);
+    const loggedResult = JSON.parse(logs[0][0]);
     assert.equal(loggedResult.scheduleExecutionId, "execution-one");
     assert.ok(loggedResult.refreshId);
     assert.deepEqual(
       loggedResult.runs.map(({ provider, status }) => ({ provider, status })),
-      ["Wise", "Revolut", "Remitly", "LemFi"].map((provider) => ({
-        provider,
-        status: "queued",
-      })),
+      ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"].map(
+        (provider) => ({
+          provider,
+          status: "queued",
+        }),
+      ),
     );
     await assert.rejects(POST(request()), /Duplicate scheduled provider run/);
-    assert.ok(JSON.parse(logs[1][1]).runs.every((run) => run.error));
-    assert.deepEqual(calls.slice(0, 4), calls.slice(4, 8));
-    assert.ok(calls.slice(0, 4).every(([, id]) => id === "execution-one"));
-    assert.equal(published.length, 4);
+    assert.ok(JSON.parse(logs[1][0]).runs.every((run) => run.error));
+    assert.deepEqual(calls.slice(0, 5), calls.slice(5, 10));
+    assert.ok(calls.slice(0, 5).every(([, id]) => id === "execution-one"));
+    assert.equal(published.length, 5);
     assert.equal((await POST(request("execution-two"))).status, 200);
-    assert.equal(runs.size, 8);
-    assert.equal(published.length, 8);
+    assert.equal(runs.size, 10);
+    assert.equal(published.length, 10);
   });
 
   test("reports a partial enqueue failure", async (t) => {
@@ -134,8 +135,8 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
       status: "queued",
     }));
     await assert.rejects(POST(request()), /Wise: Queue unavailable/);
-    assert.equal(published.length, 3);
-    assert.deepEqual(JSON.parse(logs[0][1]).runs[0], {
+    assert.equal(published.length, 4);
+    assert.deepEqual(JSON.parse(logs[0][0]).runs[0], {
       provider: "Wise",
       runId: "Wise",
       error: "Queue unavailable",

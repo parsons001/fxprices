@@ -182,3 +182,20 @@ test("LemFi is selectable only for international payments", () => {
     "LemFi",
   ]);
 });
+
+test("Western Union is selectable only for international payments", () => {
+  assert.equal(
+    quoteFilterOptions("convert").some(
+      ({ value }) => value === "Western Union",
+    ),
+    false,
+  );
+  assert.equal(
+    quoteFilterOptions("send").some(({ value }) => value === "Western Union"),
+    true,
+  );
+  assert.deepEqual(
+    resolveSelectedProviders({ providers: "Western Union" }, "send"),
+    ["Western Union"],
+  );
+});

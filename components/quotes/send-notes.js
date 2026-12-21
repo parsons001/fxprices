@@ -14,7 +14,9 @@ export default function SendNotes() {
       Revolut's quoted FX fee is its conversion fee, and its transfer fee is its
       international payment fee. For same-currency Revolut quotes, the quoted FX
       fee is excluded from the total. Remitly's displayed fee is its
-      international payment fee.
+      international payment fee. Western Union estimates use instant bank
+      transfer to a bank account, with fees included in the budget; its
+      anonymous API rates may differ from its website or checkout.
     </p>
   );
 }

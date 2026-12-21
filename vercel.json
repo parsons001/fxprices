@@ -35,6 +35,15 @@
         }
       ]
     },
+    "app/api/queues/quote-western-union/route.js": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "provider-refresh-western-union",
+          "maxConcurrency": 1
+        }
+      ]
+    },
     "app/api/queues/quote-lemfi/route.js": {
       "experimentalTriggers": [
         {

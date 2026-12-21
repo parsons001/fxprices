@@ -171,6 +171,48 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
           },
         });
       }
+      if (u.hostname === "lemfi.com") {
+        assert.equal(u.searchParams.get("country"), "Ireland");
+        assert.equal(u.searchParams.get("from"), "EUR");
+        assert.equal(u.searchParams.get("to"), "GBP");
+        return Response.json({
+          data: {
+            exchange_from: "EUR",
+            exchange_to: "GBP",
+            rate: "85",
+            ID: "a100",
+          },
+        });
+      }
+      if (u.hostname === "www.westernunion.com") {
+        const request = JSON.parse(options.body);
+        assert.equal(request.sender.cty_iso2_ext, "IE");
+        assert.equal(request.sender.curr_iso3, "EUR");
+        assert.equal(request.receiver.cty_iso2_ext, "GB");
+        assert.equal(request.receiver.curr_iso3, "GBP");
+        const sent = request.sender.send_amount;
+        return Response.json({
+          response_status: { status: 0 },
+          sender: request.sender,
+          receiver: request.receiver,
+          services_groups: [
+            {
+              service: "500",
+              fund_out: "500",
+              pay_groups: [
+                {
+                  fund_in: "PA",
+                  fx_rate: 0.85,
+                  send_amount: sent,
+                  gross_amount: sent,
+                  gross_fee: 0,
+                  receive_amount: sent * 0.85,
+                },
+              ],
+            },
+          ],
+        });
+      }
       if (u.pathname.includes("remittance")) {
         assert.equal(u.searchParams.get("senderCountry"), country);
         assert.equal(u.searchParams.get("senderCurrency"), "EUR");
@@ -216,7 +258,7 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
         settings: await getTestCurrencySettings(),
       });
       assert.deepEqual(result.errors, []);
-      assert.equal(result.quotes.length, update === updateConversion ? 6 : 3);
+      assert.equal(result.quotes.length, update === updateConversion ? 6 : 5);
       assert.equal(result.quotes[1].receivedAmount, 84.15);
       assert.equal(result.sourceCurrency, "EUR");
     }

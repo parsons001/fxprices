@@ -5,6 +5,7 @@ import { sendQuotes as revolutQuotes } from "../lib/jobs/providers/revolut/send/
 import { fetchSendData } from "../lib/jobs/providers/remitly/send/api.js";
 import { fetchSendData as fetchLemfiSendData } from "../lib/jobs/providers/lemfi/send/api.js";
 import { sendQuotes as lemfiQuotes } from "../lib/jobs/providers/lemfi/send/pricing.js";
+import { fetchSend as fetchWesternUnionSend } from "../lib/jobs/providers/western-union/send/index.js";
 import { alpha2ToAlpha3, alpha3ToAlpha2 } from "../lib/utils/country-codes.js";
 import { updateSend } from "../lib/quotes/update-send.js";
 import { snapshotDocument } from "../lib/quotes/quote-schema.js";
@@ -66,6 +67,173 @@ const remitly = {
     },
   },
 };
+
+function westernUnionResponse(request, fee = 0.99) {
+  const sent = request.sender.send_amount;
+  return {
+    response_status: { status: 0 },
+    sender: request.sender,
+    receiver: request.receiver,
+    services_groups: [
+      {
+        service: "50A",
+        fund_out: "500",
+        pay_groups: [{ fund_in: "PA", fx_rate: 999 }],
+      },
+      {
+        service: "500",
+        fund_out: "500",
+        pay_groups: [
+          { fund_in: "CC", fx_rate: 999 },
+          {
+            fund_in: "PA",
+            fx_rate: 117.35,
+            send_amount: sent,
+            gross_fee: fee,
+            gross_amount: Math.round((sent + fee) * 100) / 100,
+            receive_amount: Math.round(sent * 117.35),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+test("Western Union selects instant bank transfer to a bank and adjusts for changing fees", async (t) => {
+  const amounts = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(
+      String(url),
+      "https://www.westernunion.com/wuconnect/prices/catalog",
+    );
+    assert.equal(options.method, "POST");
+    const request = JSON.parse(options.body);
+    assert.deepEqual(request.receiver, {
+      curr_iso3: "INR",
+      cty_iso2_ext: "IN",
+      cty_iso2: "IN",
+    });
+    assert.equal(request.sender.cty_iso2_ext, "GB");
+    assert.equal(request.sender.curr_iso3, "GBP");
+    assert.equal(request.sender.efl_value, "EN");
+    const sent = request.sender.send_amount;
+    amounts.push(sent);
+    return Response.json(
+      westernUnionResponse(request, sent === 100 ? 1 : 0.99),
+    );
+  });
+  const [quote] = await fetchWesternUnionSend({
+    amount: 100,
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    recipientCountry: "IN",
+    currency: "INR",
+  });
+  assert.deepEqual(amounts, [100, 99, 99.01]);
+  assert.deepEqual(quote, {
+    provider: "Western Union",
+    rate: 117.35,
+    feeGbp: 0.99,
+    transferFeeGbp: 0.99,
+    sourceAmount: 100,
+    receivedAmount: 11619,
+    estimated: true,
+  });
+  assert.equal(
+    snapshotDocument({ quotes: [quote], errors: [], fetchedAt: new Date() })
+      .quotes[0].transferFee,
+    0.99,
+  );
+});
+
+test("Western Union reports unavailable methods and malformed or inconsistent quotes", async (t) => {
+  let modify;
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const request = JSON.parse(options.body);
+    assert.equal(request.sender.cty_iso2_ext, "IE");
+    assert.equal(request.sender.curr_iso3, "EUR");
+    assert.equal(request.sender.efl_type, undefined);
+    const response = westernUnionResponse(request);
+    modify(response);
+    return Response.json(response);
+  });
+  const context = {
+    amount: 100,
+    senderCountry: "IE",
+    sourceCurrency: "EUR",
+    recipientCountry: "IN",
+    currency: "INR",
+  };
+  for (const [change, message] of [
+    [
+      (response) => {
+        response.services_groups[1].pay_groups.pop();
+      },
+      /instant bank transfer/,
+    ],
+    [
+      (response) => {
+        response.response_status.status = 1;
+      },
+      /quote unavailable/,
+    ],
+    [
+      (response) => {
+        response.receiver.curr_iso3 = "USD";
+      },
+      /corridor/,
+    ],
+    [
+      (response) => {
+        response.services_groups[1].pay_groups[1].gross_fee = null;
+      },
+      /total charge/,
+    ],
+    [
+      (response) => {
+        response.services_groups[1].pay_groups[1].gross_amount = 102;
+      },
+      /total charge/,
+    ],
+    [
+      (response) => {
+        response.services_groups[1].pay_groups[1].fx_rate = 0;
+      },
+      /bank-deposit quote/,
+    ],
+  ]) {
+    modify = change;
+    await assert.rejects(fetchWesternUnionSend(context), message);
+  }
+});
+
+test("Western Union fails when fees exceed the budget or fee bands prevent a match", async (t) => {
+  let feeForAmount = () => 101;
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    requests++;
+    const request = JSON.parse(options.body);
+    return Response.json(
+      westernUnionResponse(request, feeForAmount(request.sender.send_amount)),
+    );
+  });
+  const context = {
+    amount: 100,
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    recipientCountry: "IN",
+    currency: "INR",
+  };
+  await assert.rejects(fetchWesternUnionSend(context), /fee exceeds/);
+  feeForAmount = (sent) => (sent === 99 ? 2 : 1);
+  requests = 0;
+  await assert.rejects(fetchWesternUnionSend(context), /could not match/);
+  assert.equal(requests, 4);
+  await assert.rejects(
+    fetchWesternUnionSend({ ...context, amount: 100.001 }),
+    /budget is invalid/,
+  );
+});
 
 test("LemFi requests the configured source country and currency pair", async (t) => {
   const requests = [];
@@ -393,6 +561,9 @@ test("Send preserves country routing, amount units and provider errors", async (
         },
       });
     }
+    if (u.hostname === "www.westernunion.com") {
+      return Response.json(westernUnionResponse(JSON.parse(options.body)));
+    }
     assert.equal(u.searchParams.get("amount"), "10000");
     assert.equal(u.searchParams.get("recipientCountry"), "ES");
     assert.equal(options.headers["locale-code"], "en-GB");
@@ -407,7 +578,7 @@ test("Send preserves country routing, amount units and provider errors", async (
   };
   const result = await updateSend(context);
   const snapshot = snapshotDocument(result);
-  assert.equal(result.quotes.length, 4);
+  assert.equal(result.quotes.length, 5);
   assert.equal(
     snapshot.quotes.find(({ provider }) => provider === "LemFi").displayedFee,
     null,
@@ -451,13 +622,14 @@ test("Send preserves country routing, amount units and provider errors", async (
       { provider: "Revolut", status: "success", timed: true },
       { provider: "Remitly", status: "success", timed: true },
       { provider: "LemFi", status: "success", timed: true },
+      { provider: "Western Union", status: "success", timed: true },
     ],
   );
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({}, { status: 503 }),
   );
   const failed = await updateSend(context);
-  assert.equal(failed.errors.length, 4);
+  assert.equal(failed.errors.length, 5);
   assert.ok(
     failed.providerResults.every((provider) => provider.status === "failed"),
   );

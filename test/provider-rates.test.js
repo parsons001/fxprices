@@ -18,8 +18,14 @@ test("planning counts provider requests across modes and applies exclusions", ()
   assert.equal(providerRequests("Wise", ["GB"], settings).length, 2);
   assert.equal(providerRequests("Revolut", ["GB"], settings).length, 4);
   assert.equal(providerRequests("Remitly", ["GB"], settings).length, 2);
+  assert.equal(providerRequests("Western Union", ["GB"], settings).length, 2);
   assert.ok(
     providerRequests("Remitly", ["GB"], settings).every(
+      (context) => context.mode === "send",
+    ),
+  );
+  assert.ok(
+    providerRequests("Western Union", ["GB"], settings).every(
       (context) => context.mode === "send",
     ),
   );

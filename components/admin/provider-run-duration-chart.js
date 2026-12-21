@@ -14,6 +14,7 @@ const chartConfig = {
   Revolut: { label: "Revolut", color: "#b93429" },
   Remitly: { label: "Remitly", color: "#6b4eff" },
   LemFi: { label: "LemFi", color: "#008060" },
+  "Western Union": { label: "Western Union", color: "#b7791f" },
 };
 
 function formatDuration(value) {
