@@ -9,7 +9,7 @@ export const metadata = { title: "Provider updates" };
 
 export default async function AdminProviderJobsPage() {
   await requireAdminUser("/admin/provider-jobs");
-  const runs = await providerRunStore.latest();
+  const runs = await providerRunStore.history();
 
   return (
     <>

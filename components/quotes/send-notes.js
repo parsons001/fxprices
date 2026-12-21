@@ -14,10 +14,7 @@ export default function SendNotes() {
       Revolut's quoted FX fee is its conversion fee, and its transfer fee is its
       international payment fee. For same-currency Revolut quotes, the quoted FX
       fee is excluded from the total. Remitly's displayed fee is its
-      international payment fee. LemFi uses its regular exchange rate and
-      estimates the received amount without fees; its API's fees are not
-      included and actual checkout fees may differ. Subscription costs and any
-      additional intermediary-bank fees are excluded.
+      international payment fee.
     </p>
   );
 }
