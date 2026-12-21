@@ -153,7 +153,12 @@ test("Western Union accepts the payout warning only for a bank quote within its 
     const request = JSON.parse(options.body);
     amounts.push(request.sender.send_amount);
     const response = westernUnionResponse(request);
-    response.response_status = { status: 1, code: "P0039" };
+    response.response_status = {
+      status: 1,
+      code: "P0039",
+      message: "WARNING.FOUND ITEMS ABOVE MAX PAYOUT",
+      long_message: "NO ERRORS--NO WARNINGS.",
+    };
     response.services_groups[1].max_payout = 2000000;
     Object.assign(response.services_groups[1].pay_groups[1], {
       min_amount: 0,
@@ -189,12 +194,33 @@ test("Western Union accepts the payout warning only for a bank quote within its 
     },
   ]) {
     modify = change;
-    await assert.rejects(fetchWesternUnionSend(context), /available limits/);
+    await assert.rejects(fetchWesternUnionSend(context), (error) => {
+      assert.deepEqual(JSON.parse(error.message), {
+        status: 1,
+        code: "P0039",
+        message: "WARNING.FOUND ITEMS ABOVE MAX PAYOUT",
+        long_message: "NO ERRORS--NO WARNINGS.",
+      });
+      return true;
+    });
   }
   modify = (response) => {
     response.response_status.code = "P9999";
   };
-  await assert.rejects(fetchWesternUnionSend(context), /quote unavailable/);
+  await assert.rejects(fetchWesternUnionSend(context), (error) => {
+    assert.equal(JSON.parse(error.message).code, "P9999");
+    return true;
+  });
+  modify = (response) => {
+    response.services_groups[1].pay_groups.pop();
+  };
+  await assert.rejects(
+    fetchWesternUnionSend({ ...context, amount: 50000 }),
+    (error) => {
+      assert.equal(JSON.parse(error.message).code, "P0039");
+      return true;
+    },
+  );
 });
 
 test("Western Union reports unavailable methods and malformed or inconsistent quotes", async (t) => {
@@ -220,13 +246,13 @@ test("Western Union reports unavailable methods and malformed or inconsistent qu
       (response) => {
         response.services_groups[1].pay_groups.pop();
       },
-      /instant bank transfer/,
+      /no instant bank transfer to a bank account quote for this amount/,
     ],
     [
       (response) => {
         response.response_status.status = 1;
       },
-      /quote unavailable/,
+      /"status":1/,
     ],
     [
       (response) => {
@@ -256,6 +282,33 @@ test("Western Union reports unavailable methods and malformed or inconsistent qu
     modify = change;
     await assert.rejects(fetchWesternUnionSend(context), message);
   }
+});
+
+test("Western Union API error details are preserved in provider results", async (t) => {
+  const status = {
+    status: 2,
+    code: "P0123",
+    message: "ERROR.EXAMPLE",
+    long_message: "Quote unavailable for this corridor",
+  };
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ response_status: status }),
+  );
+  const result = await updateSend({
+    amount: 100,
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    currency: "EUR",
+    providers: ["Western Union"],
+    settings: await getTestCurrencySettings(),
+  });
+  assert.equal(result.quotes.length, 0);
+  assert.equal(result.errors[0].provider, "Western Union");
+  assert.deepEqual(JSON.parse(result.errors[0].message), status);
+  assert.deepEqual(
+    JSON.parse(snapshotDocument(result).errors[0].message),
+    status,
+  );
 });
 
 test("Western Union fails when fees exceed the budget or fee bands prevent a match", async (t) => {
