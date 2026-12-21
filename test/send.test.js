@@ -146,6 +146,57 @@ test("Western Union selects instant bank transfer to a bank and adjusts for chan
   );
 });
 
+test("Western Union accepts the payout warning only for a bank quote within its limits", async (t) => {
+  let modify = () => {};
+  const amounts = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const request = JSON.parse(options.body);
+    amounts.push(request.sender.send_amount);
+    const response = westernUnionResponse(request);
+    response.response_status = { status: 1, code: "P0039" };
+    response.services_groups[1].max_payout = 2000000;
+    Object.assign(response.services_groups[1].pay_groups[1], {
+      min_amount: 0,
+      max_amount: 15000,
+    });
+    modify(response);
+    return Response.json(response);
+  });
+  const context = {
+    amount: 10000,
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    recipientCountry: "PL",
+    currency: "PLN",
+  };
+  const [quote] = await fetchWesternUnionSend(context);
+  assert.deepEqual(amounts, [10000, 9999.01]);
+  assert.equal(quote.sourceAmount, 10000);
+  assert.equal(quote.feeGbp, 0.99);
+
+  for (const change of [
+    (response) => {
+      response.services_groups[1].pay_groups[1].max_amount = 9999;
+    },
+    (response) => {
+      response.services_groups[1].pay_groups[1].min_amount = 10001;
+    },
+    (response) => {
+      response.services_groups[1].max_payout = 1;
+    },
+    (response) => {
+      delete response.services_groups[1].pay_groups[1].max_amount;
+    },
+  ]) {
+    modify = change;
+    await assert.rejects(fetchWesternUnionSend(context), /available limits/);
+  }
+  modify = (response) => {
+    response.response_status.code = "P9999";
+  };
+  await assert.rejects(fetchWesternUnionSend(context), /quote unavailable/);
+});
+
 test("Western Union reports unavailable methods and malformed or inconsistent quotes", async (t) => {
   let modify;
   t.mock.method(globalThis, "fetch", async (_url, options) => {
