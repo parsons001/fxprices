@@ -15,8 +15,9 @@ export default function SendNotes() {
       international payment fee. For same-currency Revolut quotes, the quoted FX
       fee is excluded from the total. Remitly's displayed fee is its
       international payment fee. Western Union estimates use instant bank
-      transfer to a bank account, with fees included in the budget; its
-      anonymous API rates may differ from its website or checkout.
+      transfer, or card payment if unavailable, to a bank account. Fees are
+      included in the budget; its anonymous API rates may differ from its
+      website or checkout. Any card-issuer fees are not included.
     </p>
   );
 }
