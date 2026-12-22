@@ -90,6 +90,17 @@ export default function QuoteTable({
             </p>
           )}
         </div>
+        {selectedPairs
+          .filter(({ pair }) => pair.storage?.saved === false)
+          .map(({ pair }) => (
+            <p
+              key={`${pair.amount}-${pair.fetchedAt}`}
+              role="alert"
+              className="px-5 py-4 text-sm text-destructive"
+            >
+              {money(pair.amount, sourceCurrency)}: {pair.storage.error}
+            </p>
+          ))}
         <CardContent className="p-0">
           <Table>
             <thead aria-labelledby={heading}>
@@ -106,7 +117,6 @@ export default function QuoteTable({
                 <PairRows
                   key={`${pair.amount}-${pair.fetchedAt}`}
                   rows={rows}
-                  pair={pair}
                   currency={currency}
                   isSend={isSend}
                   sourceCurrency={sourceCurrency}
@@ -135,17 +145,9 @@ export default function QuoteTable({
   );
 }
 
-function PairRows({ rows, pair, currency, isSend, sourceCurrency }) {
+function PairRows({ rows, currency, isSend, sourceCurrency }) {
   return (
     <>
-      {pair.storage?.saved === false && (
-        <tr>
-          <td>{money(pair.amount, sourceCurrency)}</td>
-          <td colSpan={isSend ? 9 : 8} role="alert">
-            {pair.storage.error}
-          </td>
-        </tr>
-      )}
       {rows.map((row, index) => {
         const variableFee = variableFeeForQuote(row);
         const paymentFee = paymentFeeForQuote(row);
@@ -200,15 +202,6 @@ function PairRows({ rows, pair, currency, isSend, sourceCurrency }) {
           </tr>
         );
       })}
-      {pair.errors.map((error, index) => (
-        <tr key={`error-${index}`}>
-          <td>{money(pair.amount, sourceCurrency)}</td>
-          <td colSpan={isSend ? 9 : 8}>
-            {error.provider ? `${error.provider}: ` : ""}
-            {error.message}
-          </td>
-        </tr>
-      ))}
     </>
   );
 }

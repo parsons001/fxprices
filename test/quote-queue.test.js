@@ -78,22 +78,18 @@ test("refreshes all sender countries", async (t) => {
   const result = await startProviderRefresh();
   assert.deepEqual(
     result.runs,
-    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"].map(
-      (provider) => ({
-        provider,
-        runId: provider,
-        status: "success",
-      }),
-    ),
+    ["Wise", "Revolut", "Remitly", "LemFi"].map((provider) => ({
+      provider,
+      runId: provider,
+      status: "success",
+    })),
   );
   assert.deepEqual(
     created.map(({ provider, countries }) => ({ provider, countries })),
-    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"].map(
-      (provider) => ({
-        provider,
-        countries: ["GB", "IE"],
-      }),
-    ),
+    ["Wise", "Revolut", "Remitly", "LemFi"].map((provider) => ({
+      provider,
+      countries: ["GB", "IE"],
+    })),
   );
 });
 
@@ -119,16 +115,10 @@ test("an enqueue failure returns run details without stopping other providers", 
     },
   );
   const body = await startProviderRefresh();
-  assert.deepEqual(attempted, [
-    "Wise",
-    "Revolut",
-    "Remitly",
-    "LemFi",
-    "Western Union",
-  ]);
+  assert.deepEqual(attempted, ["Wise", "Revolut", "Remitly", "LemFi"]);
   assert.deepEqual(
     created.map((record) => record._id),
-    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"],
+    ["Wise", "Revolut", "Remitly", "LemFi"],
   );
   assert.equal(new Set(created.map((record) => record.refreshId)).size, 1);
   assert.deepEqual(created[0].countries, ["GB", "IE"]);
@@ -137,6 +127,5 @@ test("an enqueue failure returns run details without stopping other providers", 
     { provider: "Revolut", runId: "Revolut", error: "Invalid quote provider" },
     { provider: "Remitly", runId: "Remitly", status: "success" },
     { provider: "LemFi", runId: "LemFi", status: "success" },
-    { provider: "Western Union", runId: "Western Union", status: "success" },
   ]);
 });

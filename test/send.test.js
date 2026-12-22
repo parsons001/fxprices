@@ -137,13 +137,14 @@ test("Western Union selects instant bank transfer to a bank and adjusts for chan
     transferFeeGbp: 0.99,
     sourceAmount: 100,
     receivedAmount: 11619,
-    estimated: true,
   });
-  assert.equal(
-    snapshotDocument({ quotes: [quote], errors: [], fetchedAt: new Date() })
-      .quotes[0].transferFee,
-    0.99,
-  );
+  const saved = snapshotDocument({
+    quotes: [quote],
+    errors: [],
+    fetchedAt: new Date(),
+  });
+  assert.equal(saved.quotes[0].transferFee, 0.99);
+  assert.deepEqual(saved.quoteEstimates, []);
 });
 
 test("Western Union falls back to card and adjusts for card fees", async (t) => {
@@ -461,7 +462,11 @@ test("LemFi uses the regular decoded rate without incorporating fees or promotio
   assert.ok(Math.abs(quote.rate - 117.99) < 1e-10);
   assert.equal(quote.receivedAmount, 11799);
   assert.equal(quote.sourceAmount, 100);
-  assert.equal(quote.estimated, true);
+  assert.deepEqual(
+    snapshotDocument({ quotes: [quote], errors: [], fetchedAt: new Date() })
+      .quoteEstimates,
+    [],
+  );
   assert.equal(quote.feeGbp, undefined);
   for (const data of [
     { ...response.data, ID: "abc" },
