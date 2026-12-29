@@ -40,7 +40,7 @@ test("empty provider runs do not publish a message", async () => {
     publish: async () => assert.fail("No work"),
   });
 });
-function configureSettings(t) {
+function configureSettings(t, overrides = {}) {
   const previousUri = process.env.MONGODB_URI;
   const previousConnection = globalThis.fxMongo.connection;
   process.env.MONGODB_URI = "mongodb://unused";
@@ -52,6 +52,7 @@ function configureSettings(t) {
             amounts: [100],
             convertCurrencyPairs: {},
             internationalPaymentsCurrencyPairs: { GB: [], IE: [] },
+            ...overrides,
           },
         }),
       }),
@@ -78,18 +79,22 @@ test("refreshes all sender countries", async (t) => {
   const result = await startProviderRefresh();
   assert.deepEqual(
     result.runs,
-    ["Wise", "Revolut", "Remitly", "LemFi"].map((provider) => ({
-      provider,
-      runId: provider,
-      status: "success",
-    })),
+    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"].map(
+      (provider) => ({
+        provider,
+        runId: provider,
+        status: "success",
+      }),
+    ),
   );
   assert.deepEqual(
     created.map(({ provider, countries }) => ({ provider, countries })),
-    ["Wise", "Revolut", "Remitly", "LemFi"].map((provider) => ({
-      provider,
-      countries: ["GB", "IE"],
-    })),
+    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"].map(
+      (provider) => ({
+        provider,
+        countries: ["GB", "IE"],
+      }),
+    ),
   );
 });
 
@@ -115,10 +120,16 @@ test("an enqueue failure returns run details without stopping other providers", 
     },
   );
   const body = await startProviderRefresh();
-  assert.deepEqual(attempted, ["Wise", "Revolut", "Remitly", "LemFi"]);
+  assert.deepEqual(attempted, [
+    "Wise",
+    "Revolut",
+    "Remitly",
+    "LemFi",
+    "Western Union",
+  ]);
   assert.deepEqual(
     created.map((record) => record._id),
-    ["Wise", "Revolut", "Remitly", "LemFi"],
+    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"],
   );
   assert.equal(new Set(created.map((record) => record.refreshId)).size, 1);
   assert.deepEqual(created[0].countries, ["GB", "IE"]);
@@ -127,5 +138,55 @@ test("an enqueue failure returns run details without stopping other providers", 
     { provider: "Revolut", runId: "Revolut", error: "Invalid quote provider" },
     { provider: "Remitly", runId: "Remitly", status: "success" },
     { provider: "LemFi", runId: "LemFi", status: "success" },
+    { provider: "Western Union", runId: "Western Union", status: "success" },
   ]);
+});
+
+test("scheduled refreshes skip stopped providers before creating jobs", async (t) => {
+  configureSettings(t, {
+    providerScheduledRunsStopped: { "Western Union": true, Wise: false },
+  });
+  const created = [];
+  t.mock.method(providerRunStore, "create", async (provider) => {
+    created.push(provider);
+    return { _id: provider, provider, status: "success" };
+  });
+  const result = await startProviderRefresh({ executionId: "scheduled" });
+  assert.deepEqual(created, ["Wise", "Revolut", "Remitly", "LemFi"]);
+  assert.deepEqual(
+    result.runs.find((run) => run.provider === "Western Union"),
+    {
+      provider: "Western Union",
+      status: "skipped",
+      reason: "Scheduled runs stopped",
+    },
+  );
+});
+
+test("manual updates can still start a provider with scheduled runs stopped", async (t) => {
+  configureSettings(t, {
+    providerScheduledRunsStopped: { "Western Union": true },
+  });
+  const created = [];
+  t.mock.method(providerRunStore, "create", async (provider) => {
+    created.push(provider);
+    return { _id: provider, provider, status: "success" };
+  });
+  await startProviderRefresh();
+  assert.ok(created.includes("Western Union"));
+});
+
+test("stopping every provider leaves the scheduler with no jobs to create", async (t) => {
+  const providers = ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"];
+  configureSettings(t, {
+    providerScheduledRunsStopped: Object.fromEntries(
+      providers.map((provider) => [provider, true]),
+    ),
+  });
+  t.mock.method(providerRunStore, "create", async () =>
+    assert.fail("Stopped providers must not create jobs"),
+  );
+  const result = await startProviderRefresh({ executionId: "scheduled" });
+  assert.equal(result.runs.length, providers.length);
+  assert.ok(result.runs.every((run) => run.status === "skipped" && !run.error));
 });

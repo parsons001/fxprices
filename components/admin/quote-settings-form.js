@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, X } from "lucide-react";
+import { Menu } from "@base-ui/react/menu";
+import { Ellipsis, Plus, X } from "lucide-react";
 import { SENDER_COUNTRIES } from "../../lib/config/sender-countries.js";
 import { MAX_CONCURRENT_REQUESTS } from "../../lib/config/quote-limits.js";
 import { money } from "../../lib/utils/format.js";
-import { Button } from "../ui/button.js";
+import { Button, buttonVariants } from "../ui/button.js";
 import { Card } from "../ui/card.js";
 import ConfirmDialog from "./confirm-dialog.js";
 import {
@@ -105,6 +106,12 @@ function settingsForm(settings) {
       PROVIDERS.map((provider) => [
         provider,
         settings.providerRequestsPerSecond?.[provider] ?? 10,
+      ]),
+    ),
+    providerScheduledRunsStopped: Object.fromEntries(
+      PROVIDERS.map((provider) => [
+        provider,
+        settings.providerScheduledRunsStopped?.[provider] === true,
       ]),
     ),
     quoteExclusions: settings.quoteExclusions.map((rule) => ({ ...rule })),
@@ -721,6 +728,7 @@ export default function QuoteSettingsForm({ settings }) {
   const [savedForm, setSavedForm] = useState(() => settingsForm(settings));
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [stopProvider, setStopProvider] = useState(null);
   const formRef = useRef(form);
   const saveInFlight = useRef(false);
   const failedSnapshot = useRef("");
@@ -769,6 +777,7 @@ export default function QuoteSettingsForm({ settings }) {
       ),
       amounts: snapshot.amounts,
       providerRequestsPerSecond: snapshot.providerRequestsPerSecond,
+      providerScheduledRunsStopped: snapshot.providerScheduledRunsStopped,
       quoteExclusions: snapshot.quoteExclusions,
     };
 
@@ -786,12 +795,36 @@ export default function QuoteSettingsForm({ settings }) {
       failedSnapshot.current = "";
       if (JSON.stringify(formRef.current) === snapshotKey) setForm(nextForm);
       router.refresh();
+      return true;
     } catch (saveError) {
       failedSnapshot.current = snapshotKey;
       setSaveError(saveError.message || "Quote settings could not be saved.");
+      return false;
     } finally {
       saveInFlight.current = false;
       setSaving(false);
+    }
+  }
+
+  async function changeScheduledRuns(provider, stopped) {
+    if (saveInFlight.current) return;
+    failedSnapshot.current = "";
+    const snapshot = {
+      ...formRef.current,
+      providerScheduledRunsStopped: {
+        ...formRef.current.providerScheduledRunsStopped,
+        [provider]: stopped,
+      },
+    };
+    if (await saveSnapshot(snapshot)) {
+      setForm((current) => ({
+        ...current,
+        providerScheduledRunsStopped: {
+          ...current.providerScheduledRunsStopped,
+          [provider]: stopped,
+        },
+      }));
+      setStopProvider(null);
     }
   }
 
@@ -838,37 +871,119 @@ export default function QuoteSettingsForm({ settings }) {
       </Card>
 
       <Card as="section" className="p-5 sm:p-6">
-        <h2 className="font-semibold">Provider request rates</h2>
+        <h2 className="font-semibold">Provider settings</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Requests start at the configured rate, up to a fixed limit of{" "}
-          {MAX_CONCURRENT_REQUESTS} in flight per provider. Each request is
-          attempted once.
+          Manage request rates and scheduled job runs for each provider.
         </p>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
-          {PROVIDERS.map((provider) => (
-            <div key={provider} className="grid gap-3">
-              <h3 className="font-medium">{provider}</h3>
-              <label className="grid gap-1 text-sm">
-                Requests per second
-                <input
-                  type="number"
-                  min="1"
-                  max="200"
-                  step="1"
-                  className="h-10 rounded-md border bg-background px-3"
-                  value={form.providerRequestsPerSecond[provider]}
-                  onChange={(event) =>
-                    updateField(
-                      "providerRequestsPerSecond",
-                      provider,
-                      Number(event.target.value),
-                    )
-                  }
-                />
-              </label>
-            </div>
-          ))}
+        <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {PROVIDERS.map((provider) => {
+            const stopped = savedForm.providerScheduledRunsStopped[provider];
+
+            return (
+              <section
+                key={provider}
+                aria-label={`${provider} settings`}
+                className="flex flex-col overflow-hidden rounded-lg border bg-background"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-4">
+                  <h3 className="font-semibold">{provider}</h3>
+                  <div className="flex items-center gap-1">
+                    <span
+                      role="status"
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                        stopped
+                          ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                          : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                      }`}
+                    >
+                      {stopped ? "Stopped" : "Enabled"}
+                    </span>
+                    <Menu.Root>
+                      <Menu.Trigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Actions for ${provider}`}
+                            disabled={saving}
+                          />
+                        }
+                      >
+                        <Ellipsis className="size-5" aria-hidden="true" />
+                      </Menu.Trigger>
+                      <Menu.Portal>
+                        <Menu.Positioner
+                          align="end"
+                          sideOffset={4}
+                          className="z-50"
+                        >
+                          <Menu.Popup className="w-48 rounded-lg border bg-card p-2 text-card-foreground shadow-xl outline-none">
+                            <Menu.Item
+                              disabled={saving}
+                              className={`${buttonVariants({ variant: stopped ? "ghost" : "destructive", size: "menu" })} cursor-pointer data-[highlighted]:bg-muted data-[disabled]:opacity-50`}
+                              onClick={() => {
+                                setSaveError("");
+                                if (stopped)
+                                  changeScheduledRuns(provider, false);
+                                else setStopProvider(provider);
+                              }}
+                            >
+                              {stopped ? "Resume job runs" : "Stop job runs"}
+                            </Menu.Item>
+                          </Menu.Popup>
+                        </Menu.Positioner>
+                      </Menu.Portal>
+                    </Menu.Root>
+                  </div>
+                </div>
+
+                <div className="flex-1 p-4">
+                  <label className="grid gap-2 text-sm font-medium">
+                    Request rate
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="number"
+                        min="1"
+                        max="200"
+                        step="1"
+                        className="h-10 w-24 rounded-md border bg-background px-3 font-normal"
+                        value={form.providerRequestsPerSecond[provider]}
+                        onChange={(event) =>
+                          updateField(
+                            "providerRequestsPerSecond",
+                            provider,
+                            Number(event.target.value),
+                          )
+                        }
+                      />
+                      <span className="font-normal text-muted-foreground">
+                        requests / second
+                      </span>
+                    </div>
+                  </label>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Up to {MAX_CONCURRENT_REQUESTS} requests in flight. Each
+                    request is attempted once.
+                  </p>
+                </div>
+              </section>
+            );
+          })}
         </div>
+        <ConfirmDialog
+          open={stopProvider !== null}
+          onOpenChange={(open) => {
+            if (!open) setStopProvider(null);
+          }}
+          title={`Stop ${stopProvider ?? "provider"} job runs?`}
+          description="The scheduler will skip this provider until you resume job runs. Existing runs will continue, and you can still start updates manually."
+          confirmLabel="Stop job runs"
+          pendingLabel="Stopping…"
+          pending={saving}
+          error={saveError}
+          onConfirm={() => changeScheduledRuns(stopProvider, true)}
+        />
       </Card>
 
       <Card as="section" className="p-5 sm:p-6">

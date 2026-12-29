@@ -35,8 +35,13 @@ test("Currency settings normalize currencies and preserve amount values", () => 
       ]),
     },
     amounts: [250, 1000, 250],
+    providerScheduledRunsStopped: { "Western Union": true, Wise: false },
   });
   assert.deepEqual(settings.amounts, [250, 1000]);
+  assert.deepEqual(settings.providerScheduledRunsStopped, {
+    "Western Union": true,
+    Wise: false,
+  });
   assert.ok(
     settings.convertCurrencyPairs.GB.some(
       ({ sourceCurrency, currency }) =>
