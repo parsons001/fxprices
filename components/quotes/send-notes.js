@@ -1,23 +1,33 @@
 export default function SendNotes() {
   return (
-    <p className="text-sm leading-6 text-muted-foreground">
-      Wise: personal account, balance to bank account. Revolut: bank-transfer
-      route from GB to the destination country shown above (EUR uses Spain).
-      Each row uses the selected budget; available fees are included. Wise
-      received amounts come from its API; Revolut received amounts are
-      calculated as (budget − quoted total fee) × quoted rate. Remitly's quote
-      is adjusted using its total charge until the selected budget includes its
-      fee. Revolut transfer and exchange fees come from the remittance API for
-      each plan; conversion-plan estimates are not used. Markup includes fees
-      and uses the saved Wise mid-market benchmark. Wise's quoted variable fee
-      is its conversion fee, and its flat fee is its international payment fee.
-      Revolut's quoted FX fee is its conversion fee, and its transfer fee is its
-      international payment fee. For same-currency Revolut quotes, the quoted FX
-      fee is excluded from the total. Remitly's displayed fee is its
-      international payment fee. Western Union estimates use instant bank
-      transfer, or card payment if unavailable, to a bank account. Fees are
-      included in the budget; its anonymous API rates may differ from its
-      website or checkout. Any card-issuer fees are not included.
-    </p>
+    <ul className="list-disc space-y-3 pl-5 text-sm leading-6 text-muted-foreground">
+      <li>
+        <strong>Wise:</strong> Personal-account quotes for payments from a Wise
+        balance to a bank account. Its fee is unbundled to a variable fee shown as the conversion fee
+        and its flat fee as the international payment fee.
+      </li>
+      <li>
+        <strong>Revolut:</strong> Bank-transfer quotes for the selected sender
+        country and destination. The received amount is calculated as (budget − total
+        fee) × rate.
+      </li>
+      <li>
+        <strong>Remitly:</strong> Bank-deposit quotes requested for the standard
+        customer segment. The send amount is adjusted to include charge matching the selected budget. The displayed rate uses a promotional
+        rate if one is returned, otherwise the base rate.
+      </li>
+      <li>
+        <strong>LemFi:</strong> Uses the regular exchange rate returned by
+        LemFi, excluding its separate promotional rate. The received amount is
+        calculated as budget × rate.
+      </li>
+      <li>
+        <strong>Western Union:</strong> Bank-transfer quotes for the selected sender
+        country and destination with bank transfer funding when available
+        and card funding otherwise. When a fee applies, the send amount is
+        adjusted and quoted again so the total charge matches the budget.
+        Does not include personalised or first time receiver bonuses.
+      </li>
+    </ul>
   );
 }

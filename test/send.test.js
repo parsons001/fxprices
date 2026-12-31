@@ -118,6 +118,7 @@ test("Western Union selects instant bank transfer to a bank and adjusts for chan
     assert.equal(request.sender.cty_iso2_ext, "GB");
     assert.equal(request.sender.curr_iso3, "GBP");
     assert.equal(request.sender.efl_value, "EN");
+    assert.deepEqual(request.visitor, { customer_id: "829519249" });
     const sent = request.sender.send_amount;
     amounts.push(sent);
     return Response.json(
@@ -366,7 +367,7 @@ test("Western Union reports unavailable methods and malformed or inconsistent qu
       (response) => {
         response.services_groups[1].pay_groups[1].fx_rate = 0;
       },
-      /bank-deposit quote/,
+      /Western Union quote unavailable/,
     ],
   ]) {
     modify = change;

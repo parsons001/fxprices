@@ -64,24 +64,29 @@ export default function Converter({
             Sources and calculation notes
           </summary>
           <div className="space-y-4 border-t px-5 py-5 leading-6 sm:px-6">
-            {senderCountry === "GB" ? (
-              mode === "send" ? (
-                <SendNotes />
-              ) : (
-                <QuoteNotes />
-              )
+            <p className="text-sm text-muted-foreground">
+              Sources are saved quotes from each provider’s pricing API, fetched
+              for the selected country, currency pair and amount. They are not
+              guaranteed checkout prices. From amount is the total budget in the
+              source currency, including available quoted fees; to amount is the
+              currency received. Exchange rates are shown before fees.
+            </p>
+            {mode === "send" ? (
+              <SendNotes />
             ) : (
-              <p className="text-sm text-muted-foreground">
-                Quotes for {senderCountry} accounts use EUR budgets including
-                fees. Revolut received amounts deduct quoted fees before
-                conversion. Convert fills missing paid plans with EUR estimates:
-                Plus charges 0.5% above €3,000 and an additional 0.5% on the
-                full budget when weekend fees apply; Premium, Metal and Ultra
-                have no additional exchange fees. Estimates assume the full
-                allowance is available. Send uses API-returned transfer-plan
-                fees. Subscription and intermediary-bank fees are excluded.
-              </p>
+              <QuoteNotes sourceCurrency={sourceCurrency} />
             )}
+            <p className="text-sm text-muted-foreground">
+              No bonus rates are added separately to the comparisons. Personalised
+              website or checkout offers may differ from the saved quotes.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Markup compares the received amount with the saved Wise mid-market
+              benchmark: (received amount ÷ (source budget × mid-market rate) −
+              1) × 100. Negative values mean more received than the mid market; Subscription
+              costs, card-issuer charges and additional intermediary-bank
+              charges are not included.
+            </p>
           </div>
         </details>
       </Card>
