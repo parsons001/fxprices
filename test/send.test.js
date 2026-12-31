@@ -76,13 +76,15 @@ function westernUnionResponse(request, fee = 0.99) {
     receiver: request.receiver,
     services_groups: [
       {
-        service: "50A",
+        service: "500",
         fund_out: "500",
+        fund_out_mnem: "MM",
         pay_groups: [{ fund_in: "PA", fx_rate: 999 }],
       },
       {
-        service: "500",
-        fund_out: "500",
+        service: "50A",
+        fund_out: "different-code",
+        fund_out_mnem: "DB",
         pay_groups: [
           { fund_in: "CC", fx_rate: 999 },
           {
@@ -147,6 +149,26 @@ test("Western Union selects instant bank transfer to a bank and adjusts for chan
   assert.deepEqual(saved.quoteEstimates, []);
 });
 
+test("Western Union uses a zero-fee DB quote without requesting an adjusted amount", async (t) => {
+  const amounts = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const request = JSON.parse(options.body);
+    amounts.push(request.sender.send_amount);
+    return Response.json(westernUnionResponse(request, 0));
+  });
+  const [quote] = await fetchWesternUnionSend({
+    amount: 100,
+    senderCountry: "GB",
+    sourceCurrency: "GBP",
+    recipientCountry: "IN",
+    currency: "INR",
+  });
+  assert.deepEqual(amounts, [100]);
+  assert.equal(quote.feeGbp, 0);
+  assert.equal(quote.rate, 117.35);
+  assert.equal(quote.receivedAmount, 11735);
+});
+
 test("Western Union falls back to card and adjusts for card fees", async (t) => {
   const amounts = [];
   t.mock.method(globalThis, "fetch", async (_url, options) => {
@@ -181,7 +203,7 @@ test("Western Union falls back to card and adjusts for card fees", async (t) => 
   assert.equal(quote.receivedAmount, 1024.45);
 });
 
-test("Western Union falls back to card when a bank quote exceeds its limits", async (t) => {
+test("Western Union does not fall back to card when PA exists but exceeds its limits", async (t) => {
   t.mock.method(globalThis, "fetch", async (_url, options) => {
     const request = JSON.parse(options.body);
     const response = westernUnionResponse(request, 0);
@@ -201,15 +223,16 @@ test("Western Union falls back to card when a bank quote exceeds its limits", as
     };
     return Response.json(response);
   });
-  const [quote] = await fetchWesternUnionSend({
-    amount: 100,
-    senderCountry: "GB",
-    sourceCurrency: "GBP",
-    recipientCountry: "IN",
-    currency: "INR",
-  });
-  assert.equal(quote.rate, 2);
-  assert.equal(quote.feeGbp, 0);
+  await assert.rejects(
+    fetchWesternUnionSend({
+      amount: 100,
+      senderCountry: "GB",
+      sourceCurrency: "GBP",
+      recipientCountry: "IN",
+      currency: "INR",
+    }),
+    /P0039/,
+  );
 });
 
 test("Western Union accepts the payout warning only for a bank quote within its limits", async (t) => {

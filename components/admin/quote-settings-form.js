@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Menu } from "@base-ui/react/menu";
 import { Ellipsis, Plus, X } from "lucide-react";
 import { SENDER_COUNTRIES } from "../../lib/config/sender-countries.js";
-import { MAX_CONCURRENT_REQUESTS } from "../../lib/config/quote-limits.js";
 import { money } from "../../lib/utils/format.js";
 import { Button, buttonVariants } from "../ui/button.js";
 import { Card } from "../ui/card.js";
@@ -54,11 +53,23 @@ function ConfirmDeleteButton({ label, description, onConfirm }) {
   );
 }
 
-function SettingsDrawer({ open, onOpenChange, title, description, children }) {
+function SettingsDrawer({
+  open,
+  onOpenChange,
+  onOpenChangeComplete,
+  title,
+  description,
+  children,
+}) {
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} swipeDirection="right">
+    <Drawer
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+      swipeDirection="right"
+    >
       <DrawerContent className="[--drawer-inset:0.75rem] h-[calc(100dvh-1.5rem)] w-80 max-w-[calc(100vw-2rem)] rounded-xl border bg-background p-6 shadow-xl">
-        <div className="relative flex min-h-full flex-col">
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="pr-12">
             <DrawerTitle className="font-semibold">{title}</DrawerTitle>
             <DrawerDescription className="mt-1 text-sm text-muted-foreground">
@@ -476,249 +487,230 @@ function AmountEditor({ amounts, onChange }) {
   );
 }
 
-function ProviderExclusions({ rules, amounts, currencyPairs, onChange }) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const firstPair = currencyPairs[0] ?? {
-    sourceCurrency: "GBP",
-    currency: "EUR",
-  };
+function ProviderExclusions({
+  open,
+  provider,
+  rules,
+  amounts,
+  currencyPairs,
+  onChange,
+  onClose,
+  saveError,
+  saving,
+}) {
   const [draftRule, setDraftRule] = useState(null);
+  const [error, setError] = useState("");
+  const providerRules = rules
+    .map((rule, index) => ({ rule, index }))
+    .filter(({ rule }) => rule.provider === provider);
   const currencyOptions = [
     ...new Set([
       ...currencyPairs.flatMap(({ sourceCurrency, currency }) => [
         sourceCurrency,
         currency,
       ]),
-      ...rules.flatMap((rule) => [rule.sourceCurrency, rule.currency]),
+      ...rules.flatMap(({ sourceCurrency, currency }) => [
+        sourceCurrency,
+        currency,
+      ]),
     ]),
   ].sort();
-
-  function openAddRule() {
-    setDraftRule({
-      provider: "Wise",
-      amount: amounts[0] ?? 100,
-      sourceCurrency: firstPair.sourceCurrency,
-      currency: firstPair.currency,
-    });
-    setDrawerOpen(true);
-  }
 
   function addRule(event) {
     event.preventDefault();
     if (!draftRule) return;
+    if (
+      providerRules.some(
+        ({ rule }) =>
+          rule.amount === draftRule.amount &&
+          rule.sourceCurrency === draftRule.sourceCurrency &&
+          rule.currency === draftRule.currency,
+      )
+    ) {
+      setError("That exclusion is already listed.");
+      return;
+    }
     onChange([...rules, draftRule]);
-    setDrawerOpen(false);
     setDraftRule(null);
+    setError("");
   }
 
   return (
-    <div>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-semibold">Provider exclusions</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Skip a provider for a specific amount and currency pair.
+    <SettingsDrawer
+      open={open}
+      onOpenChangeComplete={(isOpen) => {
+        if (!isOpen) {
+          setDraftRule(null);
+          setError("");
+        }
+      }}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={`${provider} exclusions`}
+      description="Skip this provider for specific amounts and currency pairs. Changes save automatically."
+    >
+      <div className="mt-5 space-y-4">
+        {saveError && (
+          <p role="alert" className="text-sm text-red-700">
+            {saveError}
           </p>
-        </div>
-        <Button type="button" onClick={openAddRule} variant="outline" size="sm">
-          <Plus className="mr-1 size-4" aria-hidden="true" />
-          Add exclusion
-        </Button>
-      </div>
-      {rules.length ? (
-        <div className="mt-4 space-y-5">
-          {PROVIDERS.map((provider) => {
-            const providerRules = rules
-              .map((rule, index) => ({ rule, index }))
-              .filter(({ rule }) => rule.provider === provider);
-            if (!providerRules.length) return null;
-            return (
-              <section
-                key={provider}
-                aria-labelledby={`exclusions-${provider}`}
+        )}
+        {saving && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Saving…
+          </p>
+        )}
+        <h3 className="text-sm font-semibold">
+          Existing exclusions · {providerRules.length}
+        </h3>
+        {providerRules.length ? (
+          <ul className="max-h-[40dvh] space-y-2 overflow-y-auto">
+            {providerRules.map(({ rule, index }) => (
+              <li
+                key={index}
+                className="flex items-center justify-between gap-3 rounded-lg border p-3"
               >
-                <h3
-                  id={`exclusions-${provider}`}
-                  className="mb-2 flex items-center justify-between text-sm font-semibold"
-                >
-                  <span>{provider}</span>
-                  <span className="font-normal text-muted-foreground">
-                    {providerRules.length}{" "}
-                    {providerRules.length === 1 ? "exclusion" : "exclusions"}
-                  </span>
-                </h3>
-                <ul className="space-y-3">
-                  {providerRules.map(({ rule, index }) => (
-                    <li
-                      key={`${rule.provider}-${rule.amount}-${rule.sourceCurrency}-${rule.currency}-${index}`}
-                      className="flex items-center justify-between gap-3 rounded-lg border p-3"
-                    >
-                      <div className="grid gap-3 sm:grid-cols-2 sm:gap-8">
-                        <div>
-                          <p className="text-xs font-medium text-muted-foreground">
-                            Quote amount
-                          </p>
-                          <p className="mt-1 text-sm font-medium">
-                            {money(rule.amount, rule.sourceCurrency)}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-xs font-medium text-muted-foreground">
-                            Currency pair
-                          </p>
-                          <p className="mt-1 text-sm font-medium">
-                            {rule.sourceCurrency}{" "}
-                            <span aria-hidden="true">→</span> {rule.currency}
-                          </p>
-                        </div>
-                      </div>
-                      <ConfirmDeleteButton
-                        label={`Remove ${rule.provider} exclusion`}
-                        description={`Remove the ${rule.provider} exclusion for ${money(rule.amount, rule.sourceCurrency)} (${rule.sourceCurrency} to ${rule.currency})?`}
-                        onConfirm={() =>
-                          onChange(
-                            rules.filter((_, ruleIndex) => ruleIndex !== index),
-                          )
-                        }
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
-        </div>
-      ) : (
-        <p className="mt-4 rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-          No providers are excluded. All configured providers can quote these
-          markets.
-        </p>
-      )}
-      <SettingsDrawer
-        open={drawerOpen}
-        onOpenChange={(open) => {
-          setDrawerOpen(open);
-          if (!open) setDraftRule(null);
-        }}
-        title="Add provider exclusion"
-        description="Choose a provider, amount and currency pair to skip."
-      >
-        {draftRule && (
-          <form
-            onSubmit={addRule}
-            className="mt-5 flex min-h-0 flex-1 flex-col gap-4"
-          >
-            <div className="space-y-4">
-              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                Provider
-                <Select
-                  value={draftRule.provider}
-                  onValueChange={(provider) =>
-                    setDraftRule({ ...draftRule, provider })
+                <div className="text-sm">
+                  <p className="font-medium">
+                    {rule.sourceCurrency} → {rule.currency}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {money(rule.amount, rule.sourceCurrency)}
+                  </p>
+                </div>
+                <ConfirmDeleteButton
+                  label={`Remove ${provider} exclusion for ${rule.sourceCurrency} to ${rule.currency} at ${rule.amount}`}
+                  description={`Remove the ${provider} exclusion for ${money(rule.amount, rule.sourceCurrency)} (${rule.sourceCurrency} to ${rule.currency})?`}
+                  onConfirm={() =>
+                    onChange(
+                      rules.filter((_, ruleIndex) => ruleIndex !== index),
+                    )
                   }
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No exclusions for this provider.
+          </p>
+        )}
+        {!draftRule ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              const pair = currencyPairs[0] ?? {
+                sourceCurrency: "GBP",
+                currency: "EUR",
+              };
+              setDraftRule({
+                provider,
+                amount: amounts[0] ?? 100,
+                sourceCurrency: pair.sourceCurrency,
+                currency: pair.currency,
+              });
+              setError("");
+            }}
+          >
+            <Plus className="mr-1 size-4" aria-hidden="true" />
+            Add exclusion
+          </Button>
+        ) : (
+          <form onSubmit={addRule} className="space-y-4 border-t pt-4">
+            <h3 className="text-sm font-semibold">Add exclusion</h3>
+            <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+              Amount
+              <Select
+                value={String(draftRule.amount)}
+                onValueChange={(amount) =>
+                  setDraftRule({ ...draftRule, amount: Number(amount) })
+                }
+              >
+                <SelectTrigger
+                  aria-label="Amount"
+                  className="text-black [&>span:first-child]:!overflow-visible [&>span:first-child]:!text-clip [&>span:first-child]:!whitespace-normal"
                 >
-                  <SelectTrigger
-                    aria-label="Provider"
-                    className="text-black [&>span:first-child]:!overflow-visible [&>span:first-child]:!text-clip [&>span:first-child]:!whitespace-normal"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="text-black">
-                    {PROVIDERS.map((provider) => (
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="text-black">
+                  {[...new Set([...amounts, draftRule.amount])]
+                    .sort((a, b) => a - b)
+                    .map((amount) => (
                       <SelectItem
-                        key={provider}
-                        value={provider}
+                        key={amount}
+                        value={String(amount)}
                         className="text-black"
                       >
-                        {provider}
+                        {amount.toLocaleString("en-GB")}
                       </SelectItem>
                     ))}
-                  </SelectContent>
-                </Select>
-              </label>
-              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                Amount
-                <Select
-                  value={String(draftRule.amount)}
-                  onValueChange={(amount) =>
-                    setDraftRule({ ...draftRule, amount: Number(amount) })
-                  }
+                </SelectContent>
+              </Select>
+            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {[
+                ["Source currency", "sourceCurrency"],
+                ["Destination currency", "currency"],
+              ].map(([label, key]) => (
+                <label
+                  key={key}
+                  className="grid gap-1 text-xs font-medium text-muted-foreground"
                 >
-                  <SelectTrigger
-                    aria-label="Amount"
-                    className="text-black [&>span:first-child]:!overflow-visible [&>span:first-child]:!text-clip [&>span:first-child]:!whitespace-normal"
+                  {label}
+                  <Select
+                    value={draftRule[key]}
+                    onValueChange={(value) =>
+                      setDraftRule({ ...draftRule, [key]: value })
+                    }
                   >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="text-black">
-                    {[...new Set([...amounts, draftRule.amount])]
-                      .sort((a, b) => a - b)
-                      .map((amount) => (
-                        <SelectItem
-                          key={amount}
-                          value={String(amount)}
-                          className="text-black"
-                        >
-                          {amount.toLocaleString("en-GB")}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              </label>
-              <div className="grid gap-4 sm:grid-cols-2">
-                {[
-                  ["Source currency", "sourceCurrency"],
-                  ["Destination currency", "currency"],
-                ].map(([label, key]) => (
-                  <label
-                    key={key}
-                    className="grid gap-1 text-xs font-medium text-muted-foreground"
-                  >
-                    {label}
-                    <Select
-                      value={draftRule[key]}
-                      onValueChange={(value) =>
-                        setDraftRule({ ...draftRule, [key]: value })
-                      }
+                    <SelectTrigger
+                      aria-label={label}
+                      className="text-black [&>span:first-child]:!overflow-visible [&>span:first-child]:!text-clip [&>span:first-child]:!whitespace-normal"
                     >
-                      <SelectTrigger
-                        aria-label={label}
-                        className="text-black [&>span:first-child]:!overflow-visible [&>span:first-child]:!text-clip [&>span:first-child]:!whitespace-normal"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="text-black">
-                        {[...new Set([...currencyOptions, draftRule[key]])]
-                          .sort()
-                          .map((currency) => (
-                            <SelectItem
-                              key={currency}
-                              value={currency}
-                              className="text-black"
-                            >
-                              {currency}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                  </label>
-                ))}
-              </div>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="text-black">
+                      {[...new Set([...currencyOptions, draftRule[key]])]
+                        .sort()
+                        .map((currency) => (
+                          <SelectItem
+                            key={currency}
+                            value={currency}
+                            className="text-black"
+                          >
+                            {currency}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+              ))}
             </div>
-            <div className="mt-auto flex justify-end gap-2 pt-6">
-              <DrawerClose
-                render={
-                  <Button type="button" variant="outline">
-                    Cancel
-                  </Button>
-                }
-              />
+
+            {error && (
+              <p role="alert" className="text-sm text-red-700">
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setDraftRule(null);
+                  setError("");
+                }}
+              >
+                Cancel
+              </Button>
               <Button type="submit">Add exclusion</Button>
             </div>
           </form>
         )}
-      </SettingsDrawer>
-    </div>
+      </div>
+    </SettingsDrawer>
   );
 }
 
@@ -729,6 +721,8 @@ export default function QuoteSettingsForm({ settings }) {
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const [stopProvider, setStopProvider] = useState(null);
+  const [exclusionsProvider, setExclusionsProvider] = useState(PROVIDERS[0]);
+  const [exclusionsOpen, setExclusionsOpen] = useState(false);
   const formRef = useRef(form);
   const saveInFlight = useRef(false);
   const failedSnapshot = useRef("");
@@ -871,9 +865,20 @@ export default function QuoteSettingsForm({ settings }) {
       </Card>
 
       <Card as="section" className="p-5 sm:p-6">
+        <AmountEditor
+          amounts={form.amounts}
+          onChange={(amounts) => {
+            setForm((current) => ({ ...current, amounts }));
+            setSaveError("");
+          }}
+        />
+      </Card>
+
+      <Card as="section" className="p-5 sm:p-6">
         <h2 className="font-semibold">Provider settings</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Manage request rates and scheduled job runs for each provider.
+          Manage request rates, exclusions and scheduled job runs for each
+          provider.
         </p>
         <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {PROVIDERS.map((provider) => {
@@ -920,6 +925,15 @@ export default function QuoteSettingsForm({ settings }) {
                         >
                           <Menu.Popup className="w-48 rounded-lg border bg-card p-2 text-card-foreground shadow-xl outline-none">
                             <Menu.Item
+                              className={`${buttonVariants({ variant: "ghost", size: "menu" })} cursor-pointer data-[highlighted]:bg-muted`}
+                              onClick={() => {
+                                setExclusionsProvider(provider);
+                                setExclusionsOpen(true);
+                              }}
+                            >
+                              Edit exclusions
+                            </Menu.Item>
+                            <Menu.Item
                               disabled={saving}
                               className={`${buttonVariants({ variant: stopped ? "ghost" : "destructive", size: "menu" })} cursor-pointer data-[highlighted]:bg-muted data-[disabled]:opacity-50`}
                               onClick={() => {
@@ -962,10 +976,6 @@ export default function QuoteSettingsForm({ settings }) {
                       </span>
                     </div>
                   </label>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Up to {MAX_CONCURRENT_REQUESTS} requests in flight. Each
-                    request is attempted once.
-                  </p>
                 </div>
               </section>
             );
@@ -986,27 +996,21 @@ export default function QuoteSettingsForm({ settings }) {
         />
       </Card>
 
-      <Card as="section" className="p-5 sm:p-6">
-        <AmountEditor
-          amounts={form.amounts}
-          onChange={(amounts) => {
-            setForm((current) => ({ ...current, amounts }));
-            setSaveError("");
-          }}
-        />
-      </Card>
+      <ProviderExclusions
+        provider={exclusionsProvider}
+        open={exclusionsOpen}
+        onClose={() => setExclusionsOpen(false)}
+        rules={form.quoteExclusions}
+        amounts={form.amounts}
+        currencyPairs={allCurrencyPairs}
+        saveError={saveError}
+        saving={saving}
+        onChange={(quoteExclusions) => {
+          setForm((current) => ({ ...current, quoteExclusions }));
+          setSaveError("");
+        }}
+      />
 
-      <Card as="section" className="p-5 sm:p-6">
-        <ProviderExclusions
-          rules={form.quoteExclusions}
-          amounts={form.amounts}
-          currencyPairs={allCurrencyPairs}
-          onChange={(quoteExclusions) => {
-            setForm((current) => ({ ...current, quoteExclusions }));
-            setSaveError("");
-          }}
-        />
-      </Card>
       <p className="text-sm text-muted-foreground">
         Changes save automatically and apply to future quote updates, not
         existing history.
