@@ -190,9 +190,18 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.deepEqual(
       result.runs.map((run) => run.provider),
-      ["Wise", "Revolut", "Remitly", "LemFi", "Western Union", "TapTapSend"],
+      [
+        "Wise",
+        "Revolut",
+        "Remitly",
+        "LemFi",
+        "Western Union",
+        "TapTapSend",
+        "Visa",
+        "Mastercard",
+      ],
     );
-    assert.equal(published.length, 6);
+    assert.equal(published.length, 8);
     assert.ok(
       created.every(
         (run) =>

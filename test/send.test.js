@@ -493,6 +493,17 @@ test("LemFi uses the regular decoded rate without incorporating fees or promotio
     [],
   );
   assert.equal(quote.feeGbp, undefined);
+  for (const amount of [0, NaN]) {
+    assert.throws(
+      () =>
+        lemfiQuotes(response, {
+          amount,
+          sourceCurrency: "GBP",
+          currency: "INR",
+        }),
+      /Invalid fixed-budget quote/,
+    );
+  }
   for (const data of [
     { ...response.data, ID: "abc" },
     { ...response.data, rate: "invalid" },
@@ -671,6 +682,12 @@ test("Revolut preserves zero fees and reports missing fee components", () => {
   )[0];
   assert.equal(missing.transferFeeGbp, null);
   assert.equal(missing.variableFeeGbp, null);
+  for (const total of [-1, 10001]) {
+    assert.throws(
+      () => revolutSendQuotes(withFees({ currency: "GBP", total }), "EUR", 100),
+      /Invalid fixed-budget quote/,
+    );
+  }
 });
 
 test("Same-currency Revolut bank transfer excludes FX fees but keeps transfer fees", () => {

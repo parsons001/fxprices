@@ -10,8 +10,8 @@ import {
   targetCurrenciesForSource,
 } from "../../lib/config/currency-pairs";
 import {
-  DEFAULT_SEND_SELECTED_PROVIDERS,
-  DEFAULT_SELECTED_PROVIDERS,
+  mergeSelectedProviders,
+  quoteFilterOptions,
   resolveSelectedProviders,
 } from "../../lib/quotes/provider-filters";
 
@@ -36,10 +36,7 @@ export default function QuoteContent({
   const metadataRequestId = useRef(0);
   const preferenceSaveQueue = useRef(Promise.resolve());
   const preferenceSaveVersion = useRef(0);
-  const defaultProviders =
-    mode === "send"
-      ? DEFAULT_SEND_SELECTED_PROVIDERS
-      : DEFAULT_SELECTED_PROVIDERS;
+  const defaultProviderCount = quoteFilterOptions(mode).length;
   const [selectedCountry, setSelectedCountry] = useState(senderCountry);
   const [selectedSourceCurrency, setSelectedSourceCurrency] =
     useState(sourceCurrency);
@@ -131,16 +128,7 @@ export default function QuoteContent({
   }
 
   function providersForPreferences(providers) {
-    return mode === "convert"
-      ? [
-          ...new Set([
-            ...providers,
-            ...sharedProviders.filter(
-              (p) => !DEFAULT_SELECTED_PROVIDERS.includes(p),
-            ),
-          ]),
-        ]
-      : providers;
+    return mergeSelectedProviders(providers, sharedProviders, mode);
   }
 
   async function loadQuotes(params) {
@@ -219,7 +207,12 @@ export default function QuoteContent({
     else next.set(name, value);
     if (name === "senderCountry") {
       const metaParams = new URLSearchParams({ senderCountry: country });
-      metaParams.set("sourceCurrency", sourceCurrency);
+      if (
+        sourceCurrenciesForPairs(
+          currencyPairsByCountry[country] ?? [],
+        ).includes(sourceCurrency)
+      )
+        metaParams.set("sourceCurrency", sourceCurrency);
       try {
         const response = await fetch(`/api/${mode}/meta?${metaParams}`, {
           cache: "no-store",
@@ -276,13 +269,12 @@ export default function QuoteContent({
     setSharedProviders(preferenceProviders);
     const currentQuery = window.location.search.slice(1);
     const next = new URLSearchParams(currentQuery);
-    if (providers.length === defaultProviders.length) {
+    if (providers.length === defaultProviderCount) {
       next.delete("providers");
     } else {
       next.set("providers", providers.join(","));
     }
-    if (next.toString() === currentQuery) return;
-    updateUrl(next);
+    if (next.toString() !== currentQuery) updateUrl(next);
     savePreferences({
       senderCountry: selectedCountry,
       sourceCurrency: selectedSourceCurrency,

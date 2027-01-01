@@ -7,6 +7,7 @@ import {
   Send,
   ChevronRight,
   CircleUserRound,
+  CreditCard,
 } from "lucide-react";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -73,12 +74,18 @@ export default function SiteNavigation({ user }) {
               label: "International Payments",
               Icon: Send,
             },
+            {
+              href: "/spend",
+              label: "International Card Payments",
+              Icon: CreditCard,
+            },
             ...(isAdmin
               ? [{ href: "/admin", label: "Admin", Icon: Shield }]
               : []),
           ].map(({ href, label, Icon }) => {
             const active = pathname.startsWith(href);
-            const quotePage = href === "/convert" || href === "/send";
+            const quotePage =
+              href === "/convert" || href === "/send" || href === "/spend";
             const query = quotePage ? currentQuery : `senderCountry=${country}`;
             return (
               <Link

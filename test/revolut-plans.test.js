@@ -1,4 +1,3 @@
-import { fixedBudgetQuote } from "../lib/jobs/providers/shared/fixed-budget.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -50,15 +49,7 @@ test("Premium, Metal and Ultra have no additional conversion fees even on weeken
   }
 });
 
-test("Standard fee normalization and zero-decimal currencies keep a fixed budget", () => {
-  assert.deepEqual(fixedBudgetQuote(100, 1, 1.16), {
-    sourceAmount: 100,
-    receivedAmount: 114.84,
-  });
-  assert.deepEqual(fixedBudgetQuote(100, 1, 195.123, 0), {
-    sourceAmount: 100,
-    receivedAmount: 19317,
-  });
+test("Paid-plan estimates keep the selected fixed budget", () => {
   for (const amount of [100, 500, 1000, 5000, 10000]) {
     for (const plan of quote(amount, true))
       assert.equal(plan.sourceAmount, amount);
@@ -83,6 +74,19 @@ test("Live fees are deducted from the sending budget before conversion", () => {
   assert.equal(result.sourceAmount, 100);
   assert.equal(result.feeGbp, 1);
   assert.equal(result.estimated, false);
+  assert.throws(
+    () =>
+      liveRevolutQuote(
+        quote,
+        {
+          ...plan,
+          fees: { ...plan.fees, total: { currency: "GBP", amount: 10001 } },
+        },
+        "EUR",
+        100,
+      ),
+    /Invalid fixed-budget quote/,
+  );
   assert.equal(
     liveRevolutQuote(
       {

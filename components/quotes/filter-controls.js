@@ -30,7 +30,7 @@ export default function FilterControls({
   currency,
   days,
   selectedProviders = DEFAULT_SELECTED_PROVIDERS,
-  mode = "convert",
+  mode,
   senderCountry = "GB",
   sourceCurrency = "GBP",
   sourceCurrencies = [],
@@ -67,7 +67,7 @@ export default function FilterControls({
           ))}
         </SelectField>
         <SelectField
-          label="Source currency"
+          label={mode === "spend" ? "Transaction currency" : "Source currency"}
           name="sourceCurrency"
           value={sourceCurrency}
           onValueChange={(value) => onFilterChange("sourceCurrency", value)}
@@ -79,7 +79,7 @@ export default function FilterControls({
           ))}
         </SelectField>
         <SelectField
-          label="Target currency"
+          label={mode === "spend" ? "Card billing currency" : "Target currency"}
           name="currency"
           value={currency}
           onValueChange={(value) => onFilterChange("currency", value)}
@@ -91,7 +91,7 @@ export default function FilterControls({
           ))}
         </SelectField>
         <SelectField
-          label="Amount"
+          label={mode === "spend" ? "Transaction amount" : "Amount"}
           name="amount"
           value={String(amount)}
           onValueChange={(value) => onFilterChange("amount", value)}

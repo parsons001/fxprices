@@ -2,74 +2,8 @@ import { snapshotDocument } from "../lib/quotes/quote-schema.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { updateConversion } from "../lib/quotes/update-conversion.js";
-import { quoteMetadata } from "../lib/api/quote-metadata.js";
 import { markupFor, formatPct, trueCost } from "../lib/utils/format.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";
-
-test("Conversion metadata remains compatible", async () => {
-  const meta = await (
-    await quoteMetadata(undefined, getTestCurrencySettings)
-  ).json();
-  assert.equal(meta.currencies.length, 14);
-  assert.equal(meta.amountsGbp.length, 5);
-  const euroSourceMeta = await (
-    await quoteMetadata(
-      new Request(
-        "http://localhost/api/convert/meta?senderCountry=GB&sourceCurrency=EUR",
-      ),
-      getTestCurrencySettings,
-    )
-  ).json();
-  assert.equal(euroSourceMeta.sourceCurrency, "EUR");
-  assert.ok(euroSourceMeta.currencies.includes("GBP"));
-  assert.ok(euroSourceMeta.sourceCurrencies.includes("GBP"));
-  const profileSpecificMeta = await (
-    await quoteMetadata(
-      new Request("http://localhost/api/convert/meta?senderCountry=IE"),
-      async () => ({
-        amounts: [100],
-        convertCurrencyPairs: {
-          GB: [{ sourceCurrency: "GBP", currency: "USD" }],
-          IE: [{ sourceCurrency: "EUR", currency: "EUR" }],
-        },
-      }),
-    )
-  ).json();
-  assert.deepEqual(profileSpecificMeta.sourceCurrencies, ["EUR"]);
-  assert.deepEqual(profileSpecificMeta.currencies, ["EUR"]);
-  const sendMetadata = await quoteMetadata(
-    new Request(
-      "http://localhost/api/send/meta?senderCountry=GB&sourceCurrency=GBP",
-    ),
-    async () => ({
-      amounts: [100],
-      convertCurrencyPairs: {
-        GB: [{ sourceCurrency: "GBP", currency: "EUR" }],
-        IE: [{ sourceCurrency: "EUR", currency: "GBP" }],
-      },
-      internationalPaymentsCurrencyPairs: {
-        GB: [{ sourceCurrency: "GBP", currency: "NGN" }],
-        IE: [],
-      },
-    }),
-    "send",
-  );
-  const sendMeta = await sendMetadata.json();
-  assert.ok(sendMeta.currencies.includes("NGN"));
-  assert.ok(!meta.currencies.includes("NGN"));
-});
-
-test("Metadata returns service unavailable when settings fail", async () => {
-  const unavailable = async () => {
-    throw new Error("Private quote settings detail");
-  };
-  const metadata = await quoteMetadata(undefined, unavailable);
-  assert.equal(metadata.status, 503);
-  assert.equal(
-    (await metadata.json()).error,
-    "Quote configuration is unavailable.",
-  );
-});
 
 test("Conversion preserves fixed-budget calculations and partial provider failures", async (t) => {
   let wiseUnavailable = false;

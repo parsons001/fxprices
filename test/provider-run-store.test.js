@@ -5,7 +5,11 @@ import { createProviderRunStore } from "../lib/jobs/provider-run-store.js";
 
 function setup() {
   const rows = [];
-  const snapshots = { conversion_snapshots: [], send_snapshots: [] };
+  const snapshots = {
+    conversion_snapshots: [],
+    send_snapshots: [],
+    spend_snapshots: [],
+  };
   const snapshotCollections = Object.fromEntries(
     Object.entries(snapshots).map(([name, documents]) => [
       name,
@@ -259,5 +263,9 @@ test("keeps the run available for retry when snapshot deletion fails", async (t)
   assert.ok(await store.run(String(run._id)));
   t.mock.restoreAll();
   assert.equal(await store.delete(String(run._id)), "deleted");
-  assert.deepEqual(snapshots, { conversion_snapshots: [], send_snapshots: [] });
+  assert.deepEqual(snapshots, {
+    conversion_snapshots: [],
+    send_snapshots: [],
+    spend_snapshots: [],
+  });
 });

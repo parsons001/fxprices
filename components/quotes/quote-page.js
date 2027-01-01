@@ -1,7 +1,9 @@
 import { resolveQuoteFilters } from "../../lib/quotes/quote-filters.js";
 import { conversionStore } from "../../lib/db/quote-store.js";
 import { sendStore } from "../../lib/db/send-store.js";
+import { spendStore } from "../../lib/db/spend-store.js";
 import { getCurrencySettings } from "../../lib/config/currencies.js";
+import { mergeSelectedProviders } from "../../lib/quotes/provider-filters.js";
 import { currencyPairsForCountry } from "../../lib/config/currency-pairs.js";
 import { requireSignedInUser } from "../../lib/auth-session.js";
 import QuoteContent from "./quote-content";
@@ -45,10 +47,17 @@ export default async function QuotePage({
     selectedDays,
     selectedProviders,
   } = resolveQuoteFilters(filterParams, settings, mode);
-  const sharedSelectedProviders = filterParams.providers
-    ? resolveQuoteFilters(filterParams, settings, "send").selectedProviders
-    : selectedProviders;
-  const store = mode === "send" ? sendStore : conversionStore;
+  const sharedSelectedProviders = mergeSelectedProviders(
+    selectedProviders,
+    Array.isArray(saved.providers) ? saved.providers : [],
+    mode,
+  );
+  const store =
+    mode === "spend"
+      ? spendStore
+      : mode === "send"
+        ? sendStore
+        : conversionStore;
   const historyOptions = {
     senderCountry,
     sourceCurrency,

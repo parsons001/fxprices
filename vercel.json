@@ -53,6 +53,24 @@
         }
       ]
     },
+    "app/api/queues/quote-visa/route.js": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "provider-refresh-visa",
+          "maxConcurrency": 1
+        }
+      ]
+    },
+    "app/api/queues/quote-mastercard/route.js": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "provider-refresh-mastercard",
+          "maxConcurrency": 1
+        }
+      ]
+    },
     "app/api/queues/quote-lemfi/route.js": {
       "experimentalTriggers": [
         {

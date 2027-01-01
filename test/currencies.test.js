@@ -3,8 +3,14 @@ import assert from "node:assert/strict";
 import {
   defaultQuoteAmount,
   getCurrencySettings,
-  parseCurrencySettings,
+  parseCurrencySettings as parseSettings,
 } from "../lib/config/currencies.js";
+
+const parseCurrencySettings = (values) =>
+  parseSettings({
+    cardCurrencyPairs: { GB: ["USD:GBP"], IE: ["USD:EUR"] },
+    ...values,
+  });
 
 const paymentPairs = (pairs) =>
   pairs.map(([sourceCurrency, currency, destinationCountry]) => ({
@@ -93,6 +99,10 @@ test("Stored settings require destination countries without writing during reads
     },
     amounts: [100],
     quoteExclusions: [],
+    cardCurrencyPairs: {
+      GB: [{ sourceCurrency: "USD", currency: "GBP" }],
+      IE: [{ sourceCurrency: "USD", currency: "EUR" }],
+    },
   };
   const provider = async () => ({
     collection: () => ({
@@ -108,6 +118,59 @@ test("Stored settings require destination countries without writing during reads
   storedSettings.internationalPaymentsCurrencyPairs.IE[0].destinationCountry =
     "GB";
   assert.equal(await getCurrencySettings(provider), storedSettings);
+});
+
+test("card pairs use the same validated settings document", () => {
+  const values = {
+    convertCurrencyPairs: { GB: ["GBP:EUR"], IE: ["EUR:GBP"] },
+    internationalPaymentsCurrencyPairs: {
+      GB: paymentPairs([["GBP", "USD", "US"]]),
+      IE: paymentPairs([["EUR", "USD", "US"]]),
+    },
+    cardCurrencyPairs: { GB: ["usd:gbp"], IE: ["usd:eur"] },
+    amounts: [100],
+  };
+  assert.deepEqual(parseSettings(values).cardCurrencyPairs.GB, [
+    { sourceCurrency: "USD", currency: "GBP" },
+  ]);
+  assert.throws(
+    () => parseSettings({ ...values, cardCurrencyPairs: undefined }),
+    /cardCurrencyPairs/,
+  );
+  assert.throws(
+    () =>
+      parseSettings({
+        ...values,
+        cardCurrencyPairs: { GB: ["USD:GBP"], IE: [] },
+      }),
+    /cardCurrencyPairs\.IE/,
+  );
+});
+
+test("stored settings require card pairs without reading or writing other documents", async () => {
+  const stored = {
+    convertCurrencyPairs: { GB: [], IE: [] },
+    internationalPaymentsCurrencyPairs: {
+      GB: [
+        { sourceCurrency: "GBP", currency: "USD", destinationCountry: "US" },
+      ],
+      IE: [
+        { sourceCurrency: "EUR", currency: "USD", destinationCountry: "US" },
+      ],
+    },
+  };
+  const reads = [];
+  const database = async () => ({
+    collection: () => ({
+      findOne: async (query) => {
+        reads.push(query);
+        return { settings: stored };
+      },
+      updateOne: async () => assert.fail("Settings reads must not write"),
+    }),
+  });
+  await assert.rejects(getCurrencySettings(database), /current format/);
+  assert.deepEqual(reads, [{ _id: "quote-settings" }]);
 });
 
 test("Currency settings reject malformed currencies and amounts", () => {

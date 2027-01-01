@@ -13,7 +13,7 @@ const signedIn = async () => ({ user: { id: "user" } });
 const GET = createSavedQuotesHandler(
   conversionStore,
   getTestCurrencySettings,
-  "convert",
+  undefined,
   signedIn,
 );
 

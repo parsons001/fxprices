@@ -16,6 +16,8 @@ const chartConfig = {
   LemFi: { label: "LemFi", color: "#008060" },
   "Western Union": { label: "Western Union", color: "#b7791f" },
   TapTapSend: { label: "TapTapSend", color: "#d6336c" },
+  Visa: { label: "Visa", color: "#1a1f71" },
+  Mastercard: { label: "Mastercard", color: "#eb001b" },
 };
 
 function formatDuration(value) {

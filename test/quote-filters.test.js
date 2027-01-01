@@ -9,6 +9,27 @@ import {
   resolveSelectedProviders,
 } from "../lib/quotes/quote-filters.js";
 import { parseCurrencyPairs } from "../lib/config/currency-pairs.js";
+import { mergeSelectedProviders } from "../lib/quotes/provider-filters.js";
+
+test("shared provider preferences retain selections from other pages", () => {
+  const saved = ["Wise", "Remitly", "Visa", "Mastercard"];
+  assert.deepEqual(mergeSelectedProviders(["Visa"], saved, "spend"), [
+    "Visa",
+    "Wise",
+    "Remitly",
+  ]);
+  assert.deepEqual(mergeSelectedProviders(["Wise"], saved, "send"), [
+    "Wise",
+    "Visa",
+    "Mastercard",
+  ]);
+  assert.deepEqual(mergeSelectedProviders(["Revolut:PLUS"], saved, "convert"), [
+    "Revolut:PLUS",
+    "Remitly",
+    "Visa",
+    "Mastercard",
+  ]);
+});
 
 test("shared page filters preserve country defaults and reject invalid selections", () => {
   const settings = {

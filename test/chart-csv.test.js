@@ -30,3 +30,16 @@ test("chart CSV identifies international payments", () => {
 
   assert.match(csv, /"International payments","GB","GBP","EUR","100"/);
 });
+
+test("chart CSV identifies international card payments", () => {
+  const csv = chartCsv({
+    chartData: [{ dateKey: "2027-01-01", visa: 0.1 }],
+    series: [{ key: "visa", label: "Visa" }],
+    currency: "GBP",
+    sourceCurrency: "USD",
+    amount: 100,
+    mode: "spend",
+    hourly: false,
+  });
+  assert.match(csv, /"International card payments","GB","USD","GBP","100"/);
+});

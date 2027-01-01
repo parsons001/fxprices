@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   enqueueProviderRun,
   PROVIDER_TOPICS,
@@ -12,6 +13,28 @@ const run = {
   provider: "Wise",
   status: "queued",
 };
+test("spend provider topics have matching queue triggers", () => {
+  const config = JSON.parse(
+    readFileSync(new URL("../vercel.json", import.meta.url)),
+  );
+  for (const [provider, route] of [
+    ["Visa", "visa"],
+    ["Mastercard", "mastercard"],
+  ]) {
+    assert.deepEqual(
+      config.functions[`app/api/queues/quote-${route}/route.js`]
+        .experimentalTriggers,
+      [
+        {
+          type: "queue/v2beta",
+          topic: PROVIDER_TOPICS[provider],
+          maxConcurrency: 1,
+        },
+      ],
+    );
+  }
+  assert.equal(config.schedules["card-refresh"], undefined);
+});
 test("one provider run publishes one message regardless of request count", async () => {
   const calls = [];
   await enqueueProviderRun(run, "generation", {
@@ -52,6 +75,7 @@ function configureSettings(t, overrides = {}) {
             amounts: [100],
             convertCurrencyPairs: {},
             internationalPaymentsCurrencyPairs: { GB: [], IE: [] },
+            cardCurrencyPairs: { GB: [], IE: [] },
             ...overrides,
           },
         }),
@@ -79,22 +103,36 @@ test("refreshes all sender countries", async (t) => {
   const result = await startProviderRefresh();
   assert.deepEqual(
     result.runs,
-    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union", "TapTapSend"].map(
-      (provider) => ({
-        provider,
-        runId: provider,
-        status: "success",
-      }),
-    ),
+    [
+      "Wise",
+      "Revolut",
+      "Remitly",
+      "LemFi",
+      "Western Union",
+      "TapTapSend",
+      "Visa",
+      "Mastercard",
+    ].map((provider) => ({
+      provider,
+      runId: provider,
+      status: "success",
+    })),
   );
   assert.deepEqual(
     created.map(({ provider, countries }) => ({ provider, countries })),
-    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union", "TapTapSend"].map(
-      (provider) => ({
-        provider,
-        countries: ["GB", "IE"],
-      }),
-    ),
+    [
+      "Wise",
+      "Revolut",
+      "Remitly",
+      "LemFi",
+      "Western Union",
+      "TapTapSend",
+      "Visa",
+      "Mastercard",
+    ].map((provider) => ({
+      provider,
+      countries: ["GB", "IE"],
+    })),
   );
 });
 
@@ -102,6 +140,7 @@ test("an enqueue failure returns run details without stopping other providers", 
   configureSettings(t);
   const created = [];
   const attempted = [];
+  const errorLog = t.mock.method(console, "error", () => {});
   t.mock.method(
     providerRunStore,
     "create",
@@ -127,13 +166,30 @@ test("an enqueue failure returns run details without stopping other providers", 
     "LemFi",
     "Western Union",
     "TapTapSend",
+    "Visa",
+    "Mastercard",
   ]);
   assert.deepEqual(
     created.map((record) => record._id),
-    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union", "TapTapSend"],
+    [
+      "Wise",
+      "Revolut",
+      "Remitly",
+      "LemFi",
+      "Western Union",
+      "TapTapSend",
+      "Visa",
+      "Mastercard",
+    ],
   );
   assert.equal(new Set(created.map((record) => record.refreshId)).size, 1);
   assert.deepEqual(created[0].countries, ["GB", "IE"]);
+  assert.equal(errorLog.mock.callCount(), 1);
+  const [message, details] = errorLog.mock.calls[0].arguments;
+  assert.equal(message, "Provider refresh could not start");
+  assert.equal(details.provider, "Revolut");
+  assert.equal(details.runId, "Revolut");
+  assert.match(details.error.message, /Invalid quote provider/);
   assert.deepEqual(body.runs, [
     { provider: "Wise", runId: "Wise", status: "success" },
     { provider: "Revolut", runId: "Revolut", error: "Invalid quote provider" },
@@ -141,6 +197,27 @@ test("an enqueue failure returns run details without stopping other providers", 
     { provider: "LemFi", runId: "LemFi", status: "success" },
     { provider: "Western Union", runId: "Western Union", status: "success" },
     { provider: "TapTapSend", runId: "TapTapSend", status: "success" },
+    { provider: "Visa", runId: "Visa", status: "success" },
+    { provider: "Mastercard", runId: "Mastercard", status: "success" },
+  ]);
+});
+
+test("a run creation failure is logged without a run ID", async (t) => {
+  configureSettings(t);
+  const errorLog = t.mock.method(console, "error", () => {});
+  const failure = new Error("Database unavailable");
+  t.mock.method(providerRunStore, "create", async (provider) => {
+    if (provider === "Wise") throw failure;
+    return { _id: provider, provider, status: "success" };
+  });
+  const result = await startProviderRefresh();
+  assert.deepEqual(result.runs[0], {
+    provider: "Wise",
+    error: "Database unavailable",
+  });
+  assert.deepEqual(errorLog.mock.calls[0].arguments, [
+    "Provider refresh could not start",
+    { provider: "Wise", error: failure },
   ]);
 });
 
@@ -160,6 +237,8 @@ test("scheduled refreshes skip stopped providers before creating jobs", async (t
     "Remitly",
     "LemFi",
     "TapTapSend",
+    "Visa",
+    "Mastercard",
   ]);
   assert.deepEqual(
     result.runs.find((run) => run.provider === "Western Union"),
@@ -192,6 +271,8 @@ test("stopping every provider leaves the scheduler with no jobs to create", asyn
     "LemFi",
     "Western Union",
     "TapTapSend",
+    "Visa",
+    "Mastercard",
   ];
   configureSettings(t, {
     providerScheduledRunsStopped: Object.fromEntries(

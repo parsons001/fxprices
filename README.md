@@ -29,13 +29,7 @@ The Better Auth handler is mounted at `/api/auth/[...all]`. Website pages are pr
 
 Cookie-authenticated settings, preference and admin changes require JSON and an `Origin` matching `BETTER_AUTH_URL` or `BETTER_AUTH_TRUSTED_ORIGINS`.
 
-User roles (`standard`, `subscribed`, `admin`) are stored in the Better Auth `user` collection. New accounts receive `standard`; authorization reads the stored role and does not infer admin status from an email address. To assign or change a role, run this command with MongoDB environment variables configured:
-
-```sh
-node --env-file=.env.local scripts/set-user-role.js --email=account@example.com --role=admin
-```
-
-Use `--role=standard` or `--role=subscribed` as needed. In a deployment environment where MongoDB variables are already set, omit `--env-file=.env.local`.
+User roles (`standard`, `subscribed`, `admin`) are stored in the Better Auth `user` collection. New accounts receive `standard`; authorization reads the stored role and does not infer admin status from an email address.
 
 ## Saved results
 
@@ -71,25 +65,16 @@ The Dashboard sidebar's ChatGPT card copies the MCP endpoint URL for adding FX C
 
 Set `MONGODB_URI` and `MONGODB_DB` in the deployment environment (or `.env.local` for local development). Standalone MongoDB is supported. The client sets `retryWrites: false`, and provider runs use individually atomic, repeatable writes rather than multi-document transactions. MCP authorization uses the Better Auth configuration above; OAuth clients discover endpoints from the OAuth metadata routes and use the registered `mcp:read` scope.
 
-Create the snapshot indexes, including those used for provider-run deletion, and the unique provider-run indexes on `(refreshId, provider)` and `(scheduleExecutionId, provider)` before deployment:
+Before deployment, create these MongoDB indexes:
 
-```sh
-node --env-file=.env.local scripts/ensure-quote-indexes.js
-```
+- On each of `conversion_snapshots`, `send_snapshots` and `spend_snapshots`: `(providerRunId: 1)`, `(senderCountry: 1, sourceCurrency: 1, currency: 1, amount: 1, provider: 1, fetchedAt: -1, _id: -1)` and `(senderCountry: 1, sourceCurrency: 1, fetchedAt: -1)`.
+- On `provider_runs`: `(startedAt: -1)`, unique `(refreshId: 1, provider: 1)` and unique `(scheduleExecutionId: 1, provider: 1)` with a partial filter matching only string `scheduleExecutionId` values.
 
-In deployment environments where MongoDB variables are already set, omit `--env-file=.env.local`. Index creation can increase database load while it runs. Resolve duplicate `(refreshId, provider)` values before creating the first unique index. The scheduled-execution index applies only to runs with a string schedule execution ID; resolve duplicate `(scheduleExecutionId, provider)` values before creating it.
+Index creation can increase database load while it runs. Resolve duplicate `(refreshId, provider)` and `(scheduleExecutionId, provider)` values before creating the respective unique indexes.
 
-After deploying the simplified worker and stopping provider runs, migrate existing run documents and remove the old provider-lock and throttle indexes:
+The refresh uses `@vercel/queue`. Deploy `vercel.json` with the `provider-refresh-wise`, `provider-refresh-revolut`, `provider-refresh-remitly`, `provider-refresh-lemfi`, `provider-refresh-western-union`, `provider-refresh-taptapsend`, `provider-refresh-visa` and `provider-refresh-mastercard` topics. Each topic has one concurrent consumer. Vercel supplies queue authentication in deployed functions. For local queue development, link the project with `vercel link`, pull credentials with `vercel env pull`, then use `npm run dev`. See [Vercel Queues setup](https://vercel.com/docs/queues/quickstart).
 
-```sh
-node --env-file=.env.local scripts/remove-provider-run-legacy-fields.js
-```
-
-The migration refuses to run while provider runs are queued or running. It removes fields outside the current run and batch schemas.
-
-The refresh uses `@vercel/queue`. Deploy `vercel.json` with the `provider-refresh-wise`, `provider-refresh-revolut`, `provider-refresh-remitly`, `provider-refresh-lemfi`, `provider-refresh-western-union` and `provider-refresh-taptapsend` topics. Each topic has one concurrent consumer. Vercel supplies queue authentication in deployed functions. For local queue development, link the project with `vercel link`, pull credentials with `vercel env pull`, then use `npm run dev`. See [Vercel Queues setup](https://vercel.com/docs/queues/quickstart).
-
-Each refresh creates one `provider_runs` document and one queue message for each provider. The run stores its provider, countries, configuration snapshot, configured request rate, upfront request count, progress and batch outcomes. A shared refresh ID groups the three providers’ historical snapshots. A configured request is one mode/country/currency pair/amount for one provider; returned plan prices are counted separately in `quotesRetrieved`.
+Each refresh creates one `provider_runs` document and one queue message for each provider. The run stores its provider, countries, configuration snapshot, configured request rate, upfront request count, progress and batch outcomes. A shared refresh ID groups the providers' historical snapshots. A configured request is one mode/country/currency pair/amount for one provider; returned plan prices are counted separately in `quotesRetrieved`.
 
 Configure `providerRequestsPerSecond` independently for each provider in admin quote settings; it defaults to 10. Requests start evenly (10/second means one start every 100 ms), with a fixed internal cap of 200 in-flight requests per provider. The rate applies to quote requests, which may each make multiple provider HTTP calls. Each request is attempted once; errors, including 429 responses, are recorded without retrying or pausing.
 
@@ -99,13 +84,7 @@ Admins can delete a finished provider run and its linked snapshots from Provider
 
 The worker uses Vercel's default function duration and does not checkpoint individual requests or resume individual batches. If a queue message is redelivered after an interruption, the run starts again and can repeat provider requests; saved snapshots use deterministic IDs. Publishing errors return HTTP 503 with an outcome for every provider. POST to a run's resume URL to enqueue an unfinished run again. Terminal runs are not reopened; start a new refresh to try their failed requests.
 
-This is a fresh provider-run architecture. There is no migration or compatibility path for old queue messages. After deploying the new consumers and stopping old workers, remove the obsolete run collections with:
-
-```sh
-node --env-file=.env.local scripts/reset-quote-run-history.js
-```
-
-The cleanup drops only `quote_jobs`, `cron_runs` and the unused `quote_metrics` counters. It preserves quote snapshots, settings and the new provider runs.
+This is a fresh provider-run architecture. There is no migration or compatibility path for old queue messages.
 
 Vercel Schedules invokes the private provider-refresh function hourly in UTC. Each scheduled run records the execution ID; attempting to create another run for the same execution and provider fails instead of enqueueing it again. A duplicate delivery reports an error, and an existing run whose enqueue failed must be resumed manually. Vercel applies a jitter window, and function-target failures are not retried automatically. The schedule becomes active when deployed to production; new preview schedules start inactive. To test it locally with a current Vercel CLI:
 
@@ -121,9 +100,19 @@ Chart ranges include Last 24 hours and Last 7 days with UTC hourly points (multi
 
 ## Navigation
 
-The site navigation links to `/dashboard` (market overview), `/convert` (saved conversion charts and tables) and `/send` (saved bank-transfer comparisons). `/` redirects to `/dashboard`, preserving filter query parameters.
+The site navigation links to `/dashboard` (market overview), `/convert` (saved conversion charts and tables), `/send` (saved bank-transfer comparisons), and `/spend` (card scheme rates). `/` redirects to `/dashboard`, preserving filter query parameters.
 
 Dashboard quote comparisons are cached for 30 minutes. The provider-run data points tile sums the saved quotes from the latest run for each provider.
+
+## International card payments
+
+The card page compares the Visa and Mastercard transaction-to-cardholder-billing currency rates, with no issuer fee, against Wise's mid-market rate. Amounts are transaction amounts. Markup is `(scheme rate / mid-market rate - 1) × 100`; a positive value is a higher cardholder cost. Scheme rates are indicative and actual charges may differ. Same-currency transactions use a rate of one and do not call the schemes.
+
+The page uses the shared quote filters, chart, date selector and table. Its filter preferences are shared with Convert and Send; provider selections not applicable to the current page are retained. `GET /api/spend` and `GET /api/spend/meta` require a signed-in session and read saved data only.
+
+Card pairs are edited alongside Convert and international payment pairs in Admin → Provider settings and stored in the same quote settings document. Quote amounts are shared with the other pages.
+
+The hourly provider refresh and manual Provider updates include Spend requests for Visa, Mastercard and Wise. Each provider fetches its rate once per pair (and, for Wise, profile country) per run, independently of the amount ladder. Results and errors are stored in `spend_snapshots`. Deploy the new queue triggers in `vercel.json` and create the indexes above. Verify that both public calculator endpoints are reachable from the deployment; browser-session cookies are not used.
 
 ## Send comparisons
 

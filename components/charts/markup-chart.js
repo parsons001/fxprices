@@ -23,7 +23,7 @@ export default function MarkupChart({
   currency,
   loading,
   days = 30,
-  mode = "convert",
+  mode,
   sourceCurrency = "GBP",
   senderCountry = "GB",
 }) {
@@ -96,7 +96,11 @@ export default function MarkupChart({
     const link = document.createElement("a");
     link.href = url;
     const pageName =
-      mode === "send" ? "international-payments" : "multi-currency-accounts";
+      mode === "spend"
+        ? "international-card-payments"
+        : mode === "send"
+          ? "international-payments"
+          : "multi-currency-accounts";
     link.download = `${pageName}-${senderCountry}-${sourceCurrency}-${currency}-${amount}-${days}d.csv`;
     document.body.appendChild(link);
     link.click();

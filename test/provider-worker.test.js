@@ -49,6 +49,7 @@ function setup({
   rate = 2,
   update,
   sendPairs = [],
+  spendPairs = [],
   write,
 } = {}) {
   const clock = virtualClock();
@@ -63,6 +64,7 @@ function setup({
         GB: [{ sourceCurrency: "GBP", currency: "EUR" }],
       },
       internationalPaymentsCurrencyPairs: { GB: sendPairs },
+      cardCurrencyPairs: { GB: spendPairs },
     },
     requestsPerSecond: rate,
     status: "queued",
@@ -108,7 +110,7 @@ function setup({
   const worker = createQuoteWorker({
     store,
     database,
-    updates: { convert: fetchQuote, send: fetchQuote },
+    updates: { convert: fetchQuote, send: fetchQuote, spend: fetchQuote },
     expectedProvider: "Wise",
     now: clock.now,
     sleep: clock.sleep,
@@ -222,13 +224,14 @@ test("saves mixed-mode batches to their respective collections", async () => {
     sendPairs: [
       { sourceCurrency: "GBP", currency: "USD", destinationCountry: "US" },
     ],
+    spendPairs: [{ sourceCurrency: "USD", currency: "GBP" }],
   });
   await s.execute();
   assert.deepEqual(
     s.writes.map((write) => write.name),
-    ["conversion_snapshots", "send_snapshots"],
+    ["conversion_snapshots", "send_snapshots", "spend_snapshots"],
   );
-  assert.equal(s.run.quotesRetrieved, 2);
+  assert.equal(s.run.quotesRetrieved, 3);
 });
 
 test("surfaces snapshot write failures and validates queue messages", async () => {

@@ -31,6 +31,8 @@ const PROVIDERS = [
   "LemFi",
   "Western Union",
   "TapTapSend",
+  "Visa",
+  "Mastercard",
 ];
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 
@@ -117,6 +119,12 @@ function settingsForm(settings) {
         settings.internationalPaymentsCurrencyPairs[country].map((pair) => ({
           ...pair,
         })),
+      ]),
+    ),
+    cardCurrencyPairs: Object.fromEntries(
+      Object.keys(SENDER_COUNTRIES).map((country) => [
+        country,
+        settings.cardCurrencyPairs[country].map((pair) => ({ ...pair })),
       ]),
     ),
     amounts: [...settings.amounts],
@@ -207,6 +215,7 @@ function CountryPairCard({
   name,
   convertPairs,
   paymentsPairs,
+  cardPairs,
   onChange,
 }) {
   const [addingTo, setAddingTo] = useState(null);
@@ -219,7 +228,12 @@ function CountryPairCard({
     const source = sourceCurrency.trim().toUpperCase();
     const target = currency.trim().toUpperCase();
     const destination = destinationCountry.trim().toUpperCase();
-    const pairs = addingTo === "convert" ? convertPairs : paymentsPairs;
+    const pairs =
+      addingTo === "convert"
+        ? convertPairs
+        : addingTo === "payments"
+          ? paymentsPairs
+          : cardPairs;
     if (!CURRENCY_CODE.test(source) || !CURRENCY_CODE.test(target)) {
       setError(
         "Enter both currencies as three-letter codes, such as GBP and NGN.",
@@ -241,7 +255,9 @@ function CountryPairCard({
     const group =
       addingTo === "convert"
         ? "convertCurrencyPairs"
-        : "internationalPaymentsCurrencyPairs";
+        : addingTo === "payments"
+          ? "internationalPaymentsCurrencyPairs"
+          : "cardCurrencyPairs";
     onChange(group, country, [
       ...pairs,
       {
@@ -271,7 +287,7 @@ function CountryPairCard({
         {name}{" "}
         <span className="font-normal text-muted-foreground">({country})</span>
       </h3>
-      <div className="mt-4 grid gap-6 lg:grid-cols-2">
+      <div className="mt-4 grid gap-6 lg:grid-cols-3">
         <PairOverview
           title="Convert"
           pairs={convertPairs}
@@ -299,6 +315,17 @@ function CountryPairCard({
             )
           }
         />
+        <PairOverview
+          title="International card payments"
+          pairs={cardPairs}
+          onAdd={() => {
+            setAddingTo("spend");
+            setError("");
+          }}
+          onRemove={(index) =>
+            removePair("cardCurrencyPairs", cardPairs, index)
+          }
+        />
       </div>
       <SettingsDrawer
         open={Boolean(addingTo)}
@@ -306,7 +333,7 @@ function CountryPairCard({
           if (!open) setAddingTo(null);
         }}
         title="Add currency pair"
-        description={`${name} · ${addingTo === "convert" ? "Convert" : "International payments"}`}
+        description={`${name} · ${addingTo === "convert" ? "Convert" : addingTo === "payments" ? "International payments" : "International card payments"}`}
       >
         {addingTo && (
           <form
@@ -316,7 +343,9 @@ function CountryPairCard({
             <div className="space-y-4">
               <div className="flex flex-wrap items-end gap-2">
                 <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                  Source currency
+                  {addingTo === "spend"
+                    ? "Transaction currency"
+                    : "Source currency"}
                   <input
                     autoFocus
                     value={sourceCurrency}
@@ -331,7 +360,9 @@ function CountryPairCard({
                   →
                 </span>
                 <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                  Destination currency
+                  {addingTo === "spend"
+                    ? "Billing currency"
+                    : "Destination currency"}
                   <input
                     value={currency}
                     onChange={(event) => setCurrency(event.target.value)}
@@ -407,7 +438,7 @@ function AmountEditor({ amounts, onChange }) {
       <h2 className="font-semibold">Quote amounts</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Amounts use the selected source currency. These options are shared by
-        Convert and international payments.
+        Convert, international payments and card payments.
       </p>
       <ul className="mt-4 flex flex-wrap items-center gap-2">
         {amounts.length ? (
@@ -737,6 +768,7 @@ export default function QuoteSettingsForm({ settings }) {
   const allCurrencyPairs = [
     ...Object.values(form.convertCurrencyPairs).flat(),
     ...Object.values(form.internationalPaymentsCurrencyPairs).flat(),
+    ...Object.values(form.cardCurrencyPairs).flat(),
   ];
 
   function updateField(group, key, value) {
@@ -775,6 +807,14 @@ export default function QuoteSettingsForm({ settings }) {
             })),
           ],
         ),
+      ),
+      cardCurrencyPairs: Object.fromEntries(
+        Object.entries(snapshot.cardCurrencyPairs).map(([country, pairs]) => [
+          country,
+          pairs.map(
+            ({ sourceCurrency, currency }) => `${sourceCurrency}:${currency}`,
+          ),
+        ]),
       ),
       amounts: snapshot.amounts,
       providerRequestsPerSecond: snapshot.providerRequestsPerSecond,
@@ -853,8 +893,8 @@ export default function QuoteSettingsForm({ settings }) {
         <div>
           <h2 className="font-semibold">Currency pairs</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Each profile country has independent currency lists for Convert and
-            international payments.
+            Each profile country has independent currency lists for Convert,
+            international payments and card payments.
           </p>
         </div>
         <div className="mt-5 space-y-3">
@@ -865,6 +905,7 @@ export default function QuoteSettingsForm({ settings }) {
               name={name}
               convertPairs={form.convertCurrencyPairs[country]}
               paymentsPairs={form.internationalPaymentsCurrencyPairs[country]}
+              cardPairs={form.cardCurrencyPairs[country]}
               onChange={updateField}
             />
           ))}

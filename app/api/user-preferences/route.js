@@ -29,10 +29,12 @@ export async function PATCH(request) {
     !Object.hasOwn(SENDER_COUNTRIES, senderCountry) ||
     typeof sourceCurrency !== "string" ||
     typeof currency !== "string" ||
-    !isCurrencyPairSupported(
-      sourceCurrency,
-      currency,
-      currencyPairsForCountry(settings, senderCountry, "send") ?? [],
+    !["convert", "send", "spend"].some((mode) =>
+      isCurrencyPairSupported(
+        sourceCurrency,
+        currency,
+        currencyPairsForCountry(settings, senderCountry, mode),
+      ),
     ) ||
     !settings.amounts.includes(Number(amount)) ||
     !RANGE_OPTIONS.includes(Number(days)) ||
@@ -41,7 +43,9 @@ export async function PATCH(request) {
     providers.some(
       (provider) =>
         typeof provider !== "string" ||
-        !quoteFilterOptions("send").some((option) => option.value === provider),
+        !["send", "spend"].some((mode) =>
+          quoteFilterOptions(mode).some((option) => option.value === provider),
+        ),
     )
   ) {
     return Response.json(
