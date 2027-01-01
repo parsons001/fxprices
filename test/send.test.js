@@ -7,6 +7,7 @@ import { fetchSendData as fetchLemfiSendData } from "../lib/jobs/providers/lemfi
 import { sendQuotes as lemfiQuotes } from "../lib/jobs/providers/lemfi/send/pricing.js";
 import { fetchSend as fetchWesternUnionSend } from "../lib/jobs/providers/western-union/send/index.js";
 import { alpha2ToAlpha3, alpha3ToAlpha2 } from "../lib/utils/country-codes.js";
+import { sendQuotes as tapTapSendQuotes } from "../lib/jobs/providers/taptapsend/send/pricing.js";
 import { updateSend } from "../lib/quotes/update-send.js";
 import { snapshotDocument } from "../lib/quotes/quote-schema.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";
@@ -509,6 +510,66 @@ test("LemFi uses the regular decoded rate without incorporating fees or promotio
   }
 });
 
+test("TapTapSend adds the cheapest payout fee to the corridor fee within budget", () => {
+  const quote = (amount, feeSchedule, options = []) =>
+    tapTapSendQuotes(
+      {
+        rates: {
+          availableCountries: [
+            {
+              isoCountryCode: "GB",
+              currency: "GBP",
+              corridors: [
+                {
+                  isoCountryCode: "EG",
+                  currency: "EGP",
+                  currencyScale: 2,
+                  fxRate: "2",
+                  feeSchedule,
+                },
+              ],
+            },
+          ],
+        },
+        providerFees: { GB: { EG: options } },
+      },
+      {
+        amount,
+        currency: "EGP",
+        sourceCurrency: "GBP",
+        senderCountry: "GB",
+        recipientCountry: "EG",
+      },
+    )[0];
+  const options = [
+    { fee: "2.00", currency: "EGP" },
+    { fee: "0.50", currency: "EGP" },
+    { fee: "0", currency: "USD" },
+  ];
+  const flat = quote(100, { type: "standard", flatFee: "1.00" }, options);
+  assert.equal(flat.feeGbp, 1.5);
+  assert.equal(flat.receivedAmount, 197);
+  assert.equal(flat.sourceAmount, 100);
+
+  const tiered = {
+    type: "tiered",
+    tiers: [
+      { fee: "1.00", minValue: "0.00" },
+      { fee: "2.00", minValue: "150.00" },
+    ],
+  };
+  assert.equal(quote(152, tiered).receivedAmount, 300);
+  // Sending 150 would cost 152, so the budget stops just below the tier.
+  assert.equal(quote(151.5, tiered).receivedAmount, 299.98);
+  assert.equal(quote(151.5, tiered).feeGbp, 1);
+
+  assert.throws(() => quote(1, tiered), /exceeds the selected budget/);
+  assert.throws(
+    () => quote(100, { type: "standard", feePercent: "1.00" }),
+    /unsupported/,
+  );
+});
+
 test("ISO-2 and ISO-3 country codes map in both directions", () => {
   assert.equal(alpha2ToAlpha3("ng"), "NGA");
   assert.equal(alpha3ToAlpha2("nga"), "NG");
@@ -679,6 +740,7 @@ test("Same-currency JPY Revolut bank transfer uses zero-decimal fee units", () =
 });
 test("Send preserves country routing, amount units and provider errors", async (t) => {
   const remitlyAmounts = [];
+  let tapTapSendRequests = 0;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(options.cache, "no-store");
     const u = new URL(url);
@@ -763,6 +825,30 @@ test("Send preserves country routing, amount units and provider errors", async (
     if (u.hostname === "www.westernunion.com") {
       return Response.json(westernUnionResponse(JSON.parse(options.body)));
     }
+    if (u.hostname === "api.taptapsend.com") {
+      assert.equal(options.headers["x-device-id"], "web");
+      tapTapSendRequests++;
+      return Response.json(
+        u.pathname.endsWith("provider-fees")
+          ? {}
+          : {
+              availableCountries: [
+                {
+                  isoCountryCode: "GB",
+                  currency: "GBP",
+                  corridors: [
+                    {
+                      isoCountryCode: "ES",
+                      currency: "EUR",
+                      currencyScale: 2,
+                      fxRate: "1.2",
+                    },
+                  ],
+                },
+              ],
+            },
+      );
+    }
     assert.equal(u.searchParams.get("amount"), "10000");
     assert.equal(u.searchParams.get("recipientCountry"), "ES");
     assert.equal(options.headers["locale-code"], "en-GB");
@@ -777,7 +863,7 @@ test("Send preserves country routing, amount units and provider errors", async (
   };
   const result = await updateSend(context);
   const snapshot = snapshotDocument(result);
-  assert.equal(result.quotes.length, 5);
+  assert.equal(result.quotes.length, 6);
   assert.equal(
     snapshot.quotes.find(({ provider }) => provider === "LemFi").displayedFee,
     null,
@@ -822,13 +908,20 @@ test("Send preserves country routing, amount units and provider errors", async (
       { provider: "Remitly", status: "success", timed: true },
       { provider: "LemFi", status: "success", timed: true },
       { provider: "Western Union", status: "success", timed: true },
+      { provider: "TapTapSend", status: "success", timed: true },
     ],
   );
+  await updateSend({ ...context, amount: 100, providers: ["TapTapSend"] });
+  assert.equal(tapTapSendRequests, 2);
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({}, { status: 503 }),
   );
-  const failed = await updateSend(context);
-  assert.equal(failed.errors.length, 5);
+  // A new run has its own settings object, so it requests fresh data.
+  const failed = await updateSend({
+    ...context,
+    settings: { ...context.settings },
+  });
+  assert.equal(failed.errors.length, 6);
   assert.ok(
     failed.providerResults.every((provider) => provider.status === "failed"),
   );

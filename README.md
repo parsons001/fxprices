@@ -87,7 +87,7 @@ node --env-file=.env.local scripts/remove-provider-run-legacy-fields.js
 
 The migration refuses to run while provider runs are queued or running. It removes fields outside the current run and batch schemas.
 
-The refresh uses `@vercel/queue`. Deploy `vercel.json` with the `provider-refresh-wise`, `provider-refresh-revolut` and `provider-refresh-remitly` topics. Each topic has one concurrent consumer. Vercel supplies queue authentication in deployed functions. For local queue development, link the project with `vercel link`, pull credentials with `vercel env pull`, then use `npm run dev`. See [Vercel Queues setup](https://vercel.com/docs/queues/quickstart).
+The refresh uses `@vercel/queue`. Deploy `vercel.json` with the `provider-refresh-wise`, `provider-refresh-revolut`, `provider-refresh-remitly`, `provider-refresh-lemfi`, `provider-refresh-western-union` and `provider-refresh-taptapsend` topics. Each topic has one concurrent consumer. Vercel supplies queue authentication in deployed functions. For local queue development, link the project with `vercel link`, pull credentials with `vercel env pull`, then use `npm run dev`. See [Vercel Queues setup](https://vercel.com/docs/queues/quickstart).
 
 Each refresh creates one `provider_runs` document and one queue message for each provider. The run stores its provider, countries, configuration snapshot, configured request rate, upfront request count, progress and batch outcomes. A shared refresh ID groups the three providers’ historical snapshots. A configured request is one mode/country/currency pair/amount for one provider; returned plan prices are counted separately in `quotesRetrieved`.
 

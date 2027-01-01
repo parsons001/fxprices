@@ -79,7 +79,7 @@ test("refreshes all sender countries", async (t) => {
   const result = await startProviderRefresh();
   assert.deepEqual(
     result.runs,
-    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"].map(
+    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union", "TapTapSend"].map(
       (provider) => ({
         provider,
         runId: provider,
@@ -89,7 +89,7 @@ test("refreshes all sender countries", async (t) => {
   );
   assert.deepEqual(
     created.map(({ provider, countries }) => ({ provider, countries })),
-    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"].map(
+    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union", "TapTapSend"].map(
       (provider) => ({
         provider,
         countries: ["GB", "IE"],
@@ -126,10 +126,11 @@ test("an enqueue failure returns run details without stopping other providers", 
     "Remitly",
     "LemFi",
     "Western Union",
+    "TapTapSend",
   ]);
   assert.deepEqual(
     created.map((record) => record._id),
-    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"],
+    ["Wise", "Revolut", "Remitly", "LemFi", "Western Union", "TapTapSend"],
   );
   assert.equal(new Set(created.map((record) => record.refreshId)).size, 1);
   assert.deepEqual(created[0].countries, ["GB", "IE"]);
@@ -139,6 +140,7 @@ test("an enqueue failure returns run details without stopping other providers", 
     { provider: "Remitly", runId: "Remitly", status: "success" },
     { provider: "LemFi", runId: "LemFi", status: "success" },
     { provider: "Western Union", runId: "Western Union", status: "success" },
+    { provider: "TapTapSend", runId: "TapTapSend", status: "success" },
   ]);
 });
 
@@ -152,7 +154,13 @@ test("scheduled refreshes skip stopped providers before creating jobs", async (t
     return { _id: provider, provider, status: "success" };
   });
   const result = await startProviderRefresh({ executionId: "scheduled" });
-  assert.deepEqual(created, ["Wise", "Revolut", "Remitly", "LemFi"]);
+  assert.deepEqual(created, [
+    "Wise",
+    "Revolut",
+    "Remitly",
+    "LemFi",
+    "TapTapSend",
+  ]);
   assert.deepEqual(
     result.runs.find((run) => run.provider === "Western Union"),
     {
@@ -177,7 +185,14 @@ test("manual updates can still start a provider with scheduled runs stopped", as
 });
 
 test("stopping every provider leaves the scheduler with no jobs to create", async (t) => {
-  const providers = ["Wise", "Revolut", "Remitly", "LemFi", "Western Union"];
+  const providers = [
+    "Wise",
+    "Revolut",
+    "Remitly",
+    "LemFi",
+    "Western Union",
+    "TapTapSend",
+  ];
   configureSettings(t, {
     providerScheduledRunsStopped: Object.fromEntries(
       providers.map((provider) => [provider, true]),

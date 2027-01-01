@@ -93,6 +93,7 @@ test("excluded Revolut send makes no request or error while Wise still runs", as
         { ...context, provider: "Remitly" },
         { ...context, provider: "LemFi" },
         { ...context, provider: "Western Union" },
+        { ...context, provider: "TapTapSend" },
       ]),
       amounts: [100],
       internationalPaymentsCurrencyPairs: {

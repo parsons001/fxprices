@@ -199,6 +199,7 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
             {
               service: "500",
               fund_out: "500",
+              fund_out_mnem: "DB",
               pay_groups: [
                 {
                   fund_in: "PA",
@@ -212,6 +213,28 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
             },
           ],
         });
+      }
+      if (u.hostname === "api.taptapsend.com") {
+        return Response.json(
+          u.pathname.endsWith("provider-fees")
+            ? {}
+            : {
+                availableCountries: [
+                  {
+                    isoCountryCode: "IE",
+                    currency: "EUR",
+                    corridors: [
+                      {
+                        isoCountryCode: "GB",
+                        currency: "GBP",
+                        currencyScale: 2,
+                        fxRate: "0.85",
+                      },
+                    ],
+                  },
+                ],
+              },
+        );
       }
       if (u.pathname.includes("remittance")) {
         assert.equal(u.searchParams.get("senderCountry"), country);
@@ -258,7 +281,7 @@ test("Ireland requests EUR quotes with correct account country and EUR paid-plan
         settings: await getTestCurrencySettings(),
       });
       assert.deepEqual(result.errors, []);
-      assert.equal(result.quotes.length, update === updateConversion ? 6 : 5);
+      assert.equal(result.quotes.length, 6);
       assert.equal(result.quotes[1].receivedAmount, 84.15);
       assert.equal(result.sourceCurrency, "EUR");
     }

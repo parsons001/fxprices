@@ -15,6 +15,7 @@ const chartConfig = {
   Remitly: { label: "Remitly", color: "#6b4eff" },
   LemFi: { label: "LemFi", color: "#008060" },
   "Western Union": { label: "Western Union", color: "#b7791f" },
+  TapTapSend: { label: "TapTapSend", color: "#d6336c" },
 };
 
 function formatDuration(value) {

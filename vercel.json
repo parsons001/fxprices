@@ -44,6 +44,15 @@
         }
       ]
     },
+    "app/api/queues/quote-taptapsend/route.js": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "provider-refresh-taptapsend",
+          "maxConcurrency": 1
+        }
+      ]
+    },
     "app/api/queues/quote-lemfi/route.js": {
       "experimentalTriggers": [
         {

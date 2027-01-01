@@ -134,9 +134,9 @@ export default function QuoteTable({
             <>
               {" "}
               The international payment fee is Wise's flat fee, Revolut's
-              transfer fee, or Remitly's or Western Union's displayed fee.
-              Values are in {sourceCurrency}; unavailable fee details are
-              omitted.
+              transfer fee, or Remitly's, Western Union's or TapTapSend's
+              displayed fee. Values are in {sourceCurrency}; unavailable fee
+              details are omitted.
             </>
           )}
         </p>
@@ -185,7 +185,9 @@ function PairRows({ rows, currency, isSend, sourceCurrency }) {
                         ? "Remitly's displayed fee is the international payment fee"
                         : row.provider === "Western Union"
                           ? "Western Union's displayed fee is the international payment fee"
-                          : "Revolut's quoted transfer fee is the international payment fee"
+                          : row.provider === "TapTapSend"
+                            ? "TapTapSend's lowest fee is the international payment fee"
+                            : "Revolut's quoted transfer fee is the international payment fee"
                   }
                 >
                   International payment fee: {paymentFee > 0 ? "+" : ""}

@@ -28,6 +28,11 @@ export default function SendNotes() {
         adjusted and quoted again so the total charge matches the budget.
         Does not include personalised or first time receiver bonuses.
       </li>
+      <li>
+        <strong>TapTapSend:</strong> Uses the corridor exchange rate and the fee
+        for the cheapest delivery method in the destination currency, plus any
+        corridor fee. The fee is deducted from the budget before conversion.
+      </li>
     </ul>
   );
 }
