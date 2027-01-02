@@ -9,6 +9,7 @@ function setup() {
     conversion_snapshots: [],
     send_snapshots: [],
     spend_snapshots: [],
+    mid_market_rates: [],
   };
   const snapshotCollections = Object.fromEntries(
     Object.entries(snapshots).map(([name, documents]) => [
@@ -270,5 +271,6 @@ test("keeps the run available for retry when snapshot deletion fails", async (t)
     conversion_snapshots: [],
     send_snapshots: [],
     spend_snapshots: [],
+    mid_market_rates: [],
   });
 });

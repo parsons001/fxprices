@@ -17,6 +17,15 @@
         }
       ]
     },
+    "app/api/queues/quote-mid-market/route.js": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "provider-refresh-mid-market",
+          "maxConcurrency": 1
+        }
+      ]
+    },
     "app/api/queues/quote-revolut/route.js": {
       "experimentalTriggers": [
         {

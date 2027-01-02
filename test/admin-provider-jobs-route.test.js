@@ -192,6 +192,7 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
       result.runs.map((run) => run.provider),
       [
         "Wise",
+        "Mid-market",
         "Revolut",
         "Remitly",
         "LemFi",
@@ -201,7 +202,7 @@ if (process.env.ADMIN_PROVIDER_JOBS_TEST !== "1") {
         "Mastercard",
       ],
     );
-    assert.equal(published.length, 8);
+    assert.equal(published.length, 9);
     assert.ok(
       created.every(
         (run) =>

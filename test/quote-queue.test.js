@@ -18,6 +18,7 @@ test("spend provider topics have matching queue triggers", () => {
     readFileSync(new URL("../vercel.json", import.meta.url)),
   );
   for (const [provider, route] of [
+    ["Mid-market", "mid-market"],
     ["Visa", "visa"],
     ["Mastercard", "mastercard"],
   ]) {
@@ -105,6 +106,7 @@ test("refreshes all sender countries", async (t) => {
     result.runs,
     [
       "Wise",
+      "Mid-market",
       "Revolut",
       "Remitly",
       "LemFi",
@@ -122,6 +124,7 @@ test("refreshes all sender countries", async (t) => {
     created.map(({ provider, countries }) => ({ provider, countries })),
     [
       "Wise",
+      "Mid-market",
       "Revolut",
       "Remitly",
       "LemFi",
@@ -161,6 +164,7 @@ test("an enqueue failure returns run details without stopping other providers", 
   const body = await startProviderRefresh();
   assert.deepEqual(attempted, [
     "Wise",
+    "Mid-market",
     "Revolut",
     "Remitly",
     "LemFi",
@@ -173,6 +177,7 @@ test("an enqueue failure returns run details without stopping other providers", 
     created.map((record) => record._id),
     [
       "Wise",
+      "Mid-market",
       "Revolut",
       "Remitly",
       "LemFi",
@@ -192,6 +197,7 @@ test("an enqueue failure returns run details without stopping other providers", 
   assert.match(details.error.message, /Invalid quote provider/);
   assert.deepEqual(body.runs, [
     { provider: "Wise", runId: "Wise", status: "success" },
+    { provider: "Mid-market", runId: "Mid-market", status: "success" },
     { provider: "Revolut", runId: "Revolut", error: "Invalid quote provider" },
     { provider: "Remitly", runId: "Remitly", status: "success" },
     { provider: "LemFi", runId: "LemFi", status: "success" },
@@ -233,6 +239,7 @@ test("scheduled refreshes skip stopped providers before creating jobs", async (t
   const result = await startProviderRefresh({ executionId: "scheduled" });
   assert.deepEqual(created, [
     "Wise",
+    "Mid-market",
     "Revolut",
     "Remitly",
     "LemFi",
@@ -266,6 +273,7 @@ test("manual updates can still start a provider with scheduled runs stopped", as
 test("stopping every provider leaves the scheduler with no jobs to create", async (t) => {
   const providers = [
     "Wise",
+    "Mid-market",
     "Revolut",
     "Remitly",
     "LemFi",

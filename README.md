@@ -65,16 +65,19 @@ The Dashboard sidebar's ChatGPT card copies the MCP endpoint URL for adding FX C
 
 Set `MONGODB_URI` and `MONGODB_DB` in the deployment environment (or `.env.local` for local development). Standalone MongoDB is supported. The client sets `retryWrites: false`, and provider runs use individually atomic, repeatable writes rather than multi-document transactions. MCP authorization uses the Better Auth configuration above; OAuth clients discover endpoints from the OAuth metadata routes and use the registered `mcp:read` scope.
 
+Set `WISE_API_TOKEN` securely in local and deployment environments for the Wise mid-market rates provider.
+
 Before deployment, create these MongoDB indexes:
 
 - On each of `conversion_snapshots`, `send_snapshots` and `spend_snapshots`: `(providerRunId: 1)`, `(senderCountry: 1, sourceCurrency: 1, currency: 1, amount: 1, provider: 1, fetchedAt: -1, _id: -1)` and `(senderCountry: 1, sourceCurrency: 1, fetchedAt: -1)`.
 - On `provider_runs`: `(startedAt: -1)`, unique `(refreshId: 1, provider: 1)` and unique `(scheduleExecutionId: 1, provider: 1)` with a partial filter matching only string `scheduleExecutionId` values.
+- On `mid_market_rates`: unique `(runId: 1, sourceCurrency: 1, currency: 1)` and `(providerRunId: 1)`.
 
 Index creation can increase database load while it runs. Resolve duplicate `(refreshId, provider)` and `(scheduleExecutionId, provider)` values before creating the respective unique indexes.
 
-The refresh uses `@vercel/queue`. Deploy `vercel.json` with the `provider-refresh-wise`, `provider-refresh-revolut`, `provider-refresh-remitly`, `provider-refresh-lemfi`, `provider-refresh-western-union`, `provider-refresh-taptapsend`, `provider-refresh-visa` and `provider-refresh-mastercard` topics. Each topic has one concurrent consumer. Vercel supplies queue authentication in deployed functions. For local queue development, link the project with `vercel link`, pull credentials with `vercel env pull`, then use `npm run dev`. See [Vercel Queues setup](https://vercel.com/docs/queues/quickstart).
+The refresh uses `@vercel/queue`. Deploy `vercel.json` with the `provider-refresh-wise`, `provider-refresh-mid-market`, `provider-refresh-revolut`, `provider-refresh-remitly`, `provider-refresh-lemfi`, `provider-refresh-western-union`, `provider-refresh-taptapsend`, `provider-refresh-visa` and `provider-refresh-mastercard` topics. Each topic has one concurrent consumer. Vercel supplies queue authentication in deployed functions. For local queue development, link the project with `vercel link`, pull credentials with `vercel env pull`, then use `npm run dev`. See [Vercel Queues setup](https://vercel.com/docs/queues/quickstart).
 
-Each refresh creates one `provider_runs` document and one queue message for each provider. The run stores its provider, countries, configuration snapshot, configured request rate, upfront request count, progress and batch outcomes. A shared refresh ID groups the providers' historical snapshots. A configured request is one mode/country/currency pair/amount for one provider; returned plan prices are counted separately in `quotesRetrieved`.
+Each refresh creates one `provider_runs` document and one queue message for each provider. The run stores its provider, countries, configuration snapshot, configured request rate, upfront request count, progress and batch outcomes. A shared refresh ID groups the providers' historical snapshots. The Mid-market provider makes one Wise API request per refresh and saves one rate per configured currency pair in `mid_market_rates`; other providers request one mode/country/currency pair/amount at a time, and returned plan prices are counted separately in `quotesRetrieved`.
 
 Configure `providerRequestsPerSecond` independently for each provider in admin quote settings; it defaults to 10. Requests start evenly (10/second means one start every 100 ms), with a fixed internal cap of 200 in-flight requests per provider. The rate applies to quote requests, which may each make multiple provider HTTP calls. Each request is attempted once; errors, including 429 responses, are recorded without retrying or pausing.
 
@@ -86,7 +89,7 @@ The worker uses Vercel's default function duration and does not checkpoint indiv
 
 This is a fresh provider-run architecture. There is no migration or compatibility path for old queue messages.
 
-Vercel Schedules invokes the private provider-refresh function hourly in UTC. Each scheduled run records the execution ID; attempting to create another run for the same execution and provider fails instead of enqueueing it again. A duplicate delivery reports an error, and an existing run whose enqueue failed must be resumed manually. Vercel applies a jitter window, and function-target failures are not retried automatically. The schedule becomes active when deployed to production; new preview schedules start inactive. To test it locally with a current Vercel CLI:
+Vercel Schedules invokes the private provider-refresh function hourly in UTC. The function waits five seconds before dispatching the refresh so Wise's hourly mid-market rate update has time to publish. Each scheduled run records the execution ID; attempting to create another run for the same execution and provider fails instead of enqueueing it again. A duplicate delivery reports an error, and an existing run whose enqueue failed must be resumed manually. Vercel applies a jitter window, and function-target failures are not retried automatically. The schedule becomes active when deployed to production; new preview schedules start inactive. To test it locally with a current Vercel CLI:
 
 ```sh
 vercel dev

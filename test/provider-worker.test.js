@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { ObjectId } from "mongodb";
 import { createQuoteWorker } from "../lib/jobs/quote-worker.js";
 
 const runId = "0123456789abcdef01234567";
@@ -159,6 +160,100 @@ test("paces requests and saves each completed batch", async () => {
   assert.equal(operation.upsert, true);
   assert.equal(operation.update.$set.runId, "refresh");
   assert.equal("requestIndex" in operation.update.$set, false);
+});
+
+test("mid-market worker saves available rates and reports missing pairs", async (t) => {
+  const previousToken = process.env.WISE_API_TOKEN;
+  process.env.WISE_API_TOKEN = "test-token";
+  t.after(() => {
+    if (previousToken === undefined) delete process.env.WISE_API_TOKEN;
+    else process.env.WISE_API_TOKEN = previousToken;
+  });
+  let fetchCount = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    fetchCount++;
+    assert.equal(url, "https://api.wise.com/2026Q4/rates");
+    assert.equal(options.headers.Authorization, "Bearer test-token");
+    return Response.json([
+      {
+        source: "GBP",
+        target: "EUR",
+        rate: 1.2,
+        time: "2027-01-02T02:00:00+0000",
+      },
+    ]);
+  });
+  const run = {
+    _id: new ObjectId(runId),
+    refreshId: "refresh",
+    provider: "Mid-market",
+    countries: ["GB"],
+    configuration: {
+      convertCurrencyPairs: {
+        GB: [{ sourceCurrency: "GBP", currency: "EUR" }],
+      },
+      internationalPaymentsCurrencyPairs: {
+        GB: [
+          { sourceCurrency: "GBP", currency: "EUR", destinationCountry: "ES" },
+          { sourceCurrency: "GBP", currency: "USD", destinationCountry: "US" },
+        ],
+      },
+      cardCurrencyPairs: { GB: [] },
+    },
+    requestsPerSecond: 1,
+    status: "queued",
+    quotesRetrieved: 0,
+    batches: [],
+  };
+  const writes = [];
+  const store = {
+    run: async () => run,
+    update: async (_, values) => Object.assign(run, values),
+  };
+  const database = async () => ({
+    collection: (name) => ({
+      bulkWrite: async (operations) => writes.push({ name, operations }),
+    }),
+  });
+  const worker = createQuoteWorker({
+    store,
+    database,
+    expectedProvider: "Mid-market",
+    sleep: async () => {},
+  });
+
+  await worker({ runId: String(run._id), provider: "Mid-market" });
+
+  assert.equal(fetchCount, 1);
+  assert.equal(run.status, "partial");
+  assert.equal(run.quotesRetrieved, 1);
+  assert.equal(run.batches[0].status, "partial");
+  assert.equal(run.batches[0].succeeded, 1);
+  assert.equal(run.batches[0].failed, 0);
+  assert.deepEqual(
+    run.batches[0].failures.map(({ sourceCurrency, currency, reason }) => [
+      sourceCurrency,
+      currency,
+      reason,
+    ]),
+    [["GBP", "USD", "Wise rate missing for GBP:USD"]],
+  );
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].name, "mid_market_rates");
+  const rates = writes[0].operations.map(({ updateOne }) => updateOne);
+  assert.deepEqual(
+    rates.map(({ filter, update }) => [
+      filter.runId,
+      filter.sourceCurrency,
+      filter.currency,
+      update.$set.rate,
+    ]),
+    [["refresh", "GBP", "EUR", 1.2]],
+  );
+  assert.ok(rates.every(({ update }) => update.$set.provider === "Mid-market"));
+  assert.ok(
+    rates.every(({ update }) => update.$set.providerRunId.equals(run._id)),
+  );
 });
 
 test("waits for the batch to finish before starting the next one", async () => {

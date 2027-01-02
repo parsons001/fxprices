@@ -32,10 +32,7 @@ function ProviderRunDetails({ run }) {
   const progress = providerRunProgress(run);
 
   return (
-    <details
-      open={false}
-      className="rounded-md border p-4"
-    >
+    <details open={false} className="rounded-md border p-4">
       <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 text-sm">
         <span className="flex items-center gap-3">
           <strong>{run.provider}</strong>
@@ -44,7 +41,7 @@ function ProviderRunDetails({ run }) {
         <span className="flex flex-wrap items-center gap-3">
           <span className="text-muted-foreground">
             {progress.completed} / {progress.total} requests · {progress.failed}{" "}
-            failed · {run.quotesRetrieved} quotes saved · Runtime{" "}
+            failed · {run.quotesRetrieved} rates/quotes saved · Runtime{" "}
             {Number.isFinite(runtimeMs)
               ? `${(runtimeMs / 1000).toFixed(1)} seconds`
               : "—"}
@@ -100,9 +97,11 @@ function ProviderRunDetails({ run }) {
                           {batch.failures.map((failure, index) => (
                             <li key={index}>
                               <p>
-                                {failure.senderCountry} · {failure.mode} ·{" "}
-                                {failure.amount} {failure.sourceCurrency} →{" "}
-                                {failure.currency}
+                                {failure.mode === "mid-market"
+                                  ? failure.sourceCurrency && failure.currency
+                                    ? `${failure.sourceCurrency} → ${failure.currency}`
+                                    : "Rates request"
+                                  : `${failure.senderCountry} · ${failure.mode} · ${failure.amount} ${failure.sourceCurrency} → ${failure.currency}`}
                               </p>
                               <p className="text-red-800">{failure.reason}</p>
                             </li>

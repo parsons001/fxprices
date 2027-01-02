@@ -72,6 +72,12 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
     const runs = new Map();
     const calls = [];
     const logs = [];
+    const delays = [];
+    t.mock.method(globalThis, "setTimeout", (callback, delay) => {
+      delays.push(delay);
+      callback();
+      return 0;
+    });
     t.mock.method(console, "log", (...args) => logs.push(args));
     published.length = 0;
     t.mock.method(
@@ -102,11 +108,13 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
         .status,
       400,
     );
+    assert.deepEqual(delays, []);
     assert.equal(calls.length, 0);
     assert.equal(logs.length, 0);
     assert.equal((await POST(request())).status, 200);
-    assert.equal(runs.size, 8);
-    assert.equal(published.length, 8);
+    assert.deepEqual(delays, [5_000]);
+    assert.equal(runs.size, 9);
+    assert.equal(published.length, 9);
     const loggedResult = JSON.parse(logs[0][0]);
     assert.equal(loggedResult.scheduleExecutionId, "execution-one");
     assert.ok(loggedResult.refreshId);
@@ -114,6 +122,7 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
       loggedResult.runs.map(({ provider, status }) => ({ provider, status })),
       [
         "Wise",
+        "Mid-market",
         "Revolut",
         "Remitly",
         "LemFi",
@@ -128,12 +137,12 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
     );
     await assert.rejects(POST(request()), /Duplicate scheduled provider run/);
     assert.ok(JSON.parse(logs[1][0]).runs.every((run) => run.error));
-    assert.deepEqual(calls.slice(0, 8), calls.slice(8, 16));
-    assert.ok(calls.slice(0, 8).every(([, id]) => id === "execution-one"));
-    assert.equal(published.length, 8);
+    assert.deepEqual(calls.slice(0, 9), calls.slice(9, 18));
+    assert.ok(calls.slice(0, 9).every(([, id]) => id === "execution-one"));
+    assert.equal(published.length, 9);
     assert.equal((await POST(request("execution-two"))).status, 200);
-    assert.equal(runs.size, 16);
-    assert.equal(published.length, 16);
+    assert.equal(runs.size, 18);
+    assert.equal(published.length, 18);
   });
 
   test("reports a partial enqueue failure", async (t) => {
@@ -150,7 +159,7 @@ if (process.env.PROVIDER_SCHEDULE_TEST !== "1") {
       status: "queued",
     }));
     await assert.rejects(POST(request()), /Wise: Queue unavailable/);
-    assert.equal(published.length, 7);
+    assert.equal(published.length, 8);
     assert.deepEqual(JSON.parse(logs[0][0]).runs[0], {
       provider: "Wise",
       runId: "Wise",

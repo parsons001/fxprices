@@ -26,6 +26,7 @@ import {
 
 const PROVIDERS = [
   "Wise",
+  "Mid-market",
   "Revolut",
   "Remitly",
   "LemFi",
@@ -759,7 +760,7 @@ export default function QuoteSettingsForm({ settings }) {
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const [stopProvider, setStopProvider] = useState(null);
-  const [exclusionsProvider, setExclusionsProvider] = useState(PROVIDERS[0]);
+  const [exclusionsProvider, setExclusionsProvider] = useState("Wise");
   const [exclusionsOpen, setExclusionsOpen] = useState(false);
   const formRef = useRef(form);
   const saveInFlight = useRef(false);
@@ -925,8 +926,8 @@ export default function QuoteSettingsForm({ settings }) {
       <Card as="section" className="p-5 sm:p-6">
         <h2 className="font-semibold">Provider settings</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Manage request rates, exclusions and scheduled job runs for each
-          provider.
+          Manage scheduled job runs for each provider and request rates and
+          exclusions where applicable.
         </p>
         <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {PROVIDERS.map((provider) => {
@@ -972,15 +973,17 @@ export default function QuoteSettingsForm({ settings }) {
                           className="z-50"
                         >
                           <Menu.Popup className="w-48 rounded-lg border bg-card p-2 text-card-foreground shadow-xl outline-none">
-                            <Menu.Item
-                              className={`${buttonVariants({ variant: "ghost", size: "menu" })} cursor-pointer data-[highlighted]:bg-muted`}
-                              onClick={() => {
-                                setExclusionsProvider(provider);
-                                setExclusionsOpen(true);
-                              }}
-                            >
-                              Edit exclusions
-                            </Menu.Item>
+                            {provider !== "Mid-market" && (
+                              <Menu.Item
+                                className={`${buttonVariants({ variant: "ghost", size: "menu" })} cursor-pointer data-[highlighted]:bg-muted`}
+                                onClick={() => {
+                                  setExclusionsProvider(provider);
+                                  setExclusionsOpen(true);
+                                }}
+                              >
+                                Edit exclusions
+                              </Menu.Item>
+                            )}
                             <Menu.Item
                               disabled={saving}
                               className={`${buttonVariants({ variant: stopped ? "ghost" : "destructive", size: "menu" })} cursor-pointer data-[highlighted]:bg-muted data-[disabled]:opacity-50`}
@@ -1001,29 +1004,35 @@ export default function QuoteSettingsForm({ settings }) {
                 </div>
 
                 <div className="flex-1 p-4">
-                  <label className="grid gap-2 text-sm font-medium">
-                    Request rate
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="number"
-                        min="1"
-                        max="200"
-                        step="1"
-                        className="h-10 w-24 rounded-md border bg-background px-3 font-normal"
-                        value={form.providerRequestsPerSecond[provider]}
-                        onChange={(event) =>
-                          updateField(
-                            "providerRequestsPerSecond",
-                            provider,
-                            Number(event.target.value),
-                          )
-                        }
-                      />
-                      <span className="font-normal text-muted-foreground">
-                        requests / second
-                      </span>
-                    </div>
-                  </label>
+                  {provider === "Mid-market" ? (
+                    <p className="text-sm text-muted-foreground">
+                      One rates request per refresh.
+                    </p>
+                  ) : (
+                    <label className="grid gap-2 text-sm font-medium">
+                      Request rate
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="number"
+                          min="1"
+                          max="200"
+                          step="1"
+                          className="h-10 w-24 rounded-md border bg-background px-3 font-normal"
+                          value={form.providerRequestsPerSecond[provider]}
+                          onChange={(event) =>
+                            updateField(
+                              "providerRequestsPerSecond",
+                              provider,
+                              Number(event.target.value),
+                            )
+                          }
+                        />
+                        <span className="font-normal text-muted-foreground">
+                          requests / second
+                        </span>
+                      </div>
+                    </label>
+                  )}
                 </div>
               </section>
             );
