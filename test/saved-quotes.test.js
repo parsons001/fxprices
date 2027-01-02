@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeSnapshots,
+  preparePair,
   sortQuotesForDisplay,
 } from "../lib/quotes/snapshot.js";
-import { money } from "../lib/utils/format.js";
+import { formatPct, money } from "../lib/utils/format.js";
 import { conversionStore } from "../lib/db/quote-store.js";
 import { createSavedQuotesHandler } from "../lib/api/saved-quotes-handler.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";
@@ -153,6 +154,31 @@ test("Saved snapshots are normalized for incomplete data", () => {
   assert.deepEqual(normalized[0].storage, {});
 });
 
+test("prepared quotes use signed received-amount markup for all providers", () => {
+  const pair = {
+    amount: 100,
+    midMarketRate: 1.2,
+    fetchedAt: "2027-01-01T10:00:00.000Z",
+    providerFetchedAt: { Visa: "2027-01-01T10:01:00.000Z" },
+    quotes: [
+      { provider: "Revolut", sourceAmount: 100, targetAmount: 118 },
+      { provider: "Remitly", sourceAmount: 100, targetAmount: 122 },
+      { provider: "Visa", sourceAmount: 100, targetAmount: 118, rate: 1.3 },
+    ],
+  };
+  const { rows } = preparePair(pair, ["Revolut", "Remitly", "Visa"]);
+  const byProvider = Object.fromEntries(rows.map((row) => [row.provider, row]));
+  assert.ok(Math.abs(byProvider.Revolut.markup - 1.6666666667) < 1e-8);
+  assert.ok(Math.abs(byProvider.Remitly.markup - -1.6666666667) < 1e-8);
+  assert.ok(Math.abs(byProvider.Visa.markup - 1.6666666667) < 1e-8);
+  assert.equal(byProvider.Visa.fetchedAt, pair.providerFetchedAt.Visa);
+  assert.equal(byProvider.Revolut.fetchedAt, pair.fetchedAt);
+  const missingBenchmark = preparePair({ ...pair, midMarketRate: null }, [
+    "Visa",
+  ]);
+  assert.equal(missingBenchmark.rows[0].markup, null);
+});
+
 test("Convert and Send quotes use the same provider and plan order", () => {
   const convertQuotes = [
     { provider: "Revolut", plan: "ULTRA" },
@@ -182,4 +208,12 @@ test("Convert and Send quotes use the same provider and plan order", () => {
 test("Currency formatting stays stable across runtimes", () => {
   assert.equal(money(36913.62, "PKR"), "PKR 36,913.62");
   assert.equal(money(10000, "JPY"), "JP¥10,000");
+});
+
+test("markup formatting displays the sign", () => {
+  assert.equal(formatPct(-1.25), "-1.2500%");
+  assert.equal(formatPct(1.25), "+1.2500%");
+  assert.equal(formatPct(0), "+0.0000%");
+  assert.equal(formatPct(-1.25, 2), "-1.25%");
+  assert.equal(formatPct(null), "—");
 });

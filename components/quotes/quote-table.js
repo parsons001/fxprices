@@ -126,7 +126,7 @@ export default function QuoteTable({
           </Table>
         </CardContent>
         <p className="border-t bg-muted/20 px-5 py-4 text-xs leading-5 text-muted-foreground">
-          True cost is the displayed markup as a {sourceCurrency} amount (markup
+          True cost is the markup as a {sourceCurrency} amount (markup
           percentage × budget). Markup is calculated from the amount received,
           so it already reflects provider fees; displayed fees are shown
           separately and are not added again.
@@ -192,9 +192,7 @@ function PairRows({ rows, currency, isSend, sourceCurrency }) {
                 </span>
               )}
             </td>
-            <td className={getMarkupClass(row.markup)}>
-              {formatPct(row.markup)}
-            </td>
+            <td>{formatPct(row.markup)}</td>
             <td>
               {money(trueCost(row.markup, row.sourceAmount), sourceCurrency)}
             </td>
@@ -203,10 +201,4 @@ function PairRows({ rows, currency, isSend, sourceCurrency }) {
       })}
     </>
   );
-}
-
-function getMarkupClass(markup) {
-  if (markup > 0) return "text-emerald-700";
-  if (markup < 0) return "text-red-700";
-  return "";
 }

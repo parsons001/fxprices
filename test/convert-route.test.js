@@ -2,7 +2,7 @@ import { snapshotDocument } from "../lib/quotes/quote-schema.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { updateConversion } from "../lib/quotes/update-conversion.js";
-import { markupFor, formatPct, trueCost } from "../lib/utils/format.js";
+import { markupFor, formatPct, money, trueCost } from "../lib/utils/format.js";
 import { getTestCurrencySettings } from "./currency-settings-fixture.js";
 
 test("Conversion preserves fixed-budget calculations and partial provider failures", async (t) => {
@@ -71,10 +71,12 @@ test("Conversion preserves fixed-budget calculations and partial provider failur
         1.2,
       ),
     ),
-    "-0.4700%",
+    "+0.4700%",
   );
   assert.equal(trueCost(1, 50000), 500);
-  assert.equal(trueCost(-1, 50000), 500);
+  assert.equal(trueCost(-1, 50000), -500);
+  assert.equal(money(trueCost(1, 50000), "GBP"), "£500.00");
+  assert.equal(money(trueCost(-1, 50000), "GBP"), "-£500.00");
   assert.equal(trueCost(null, 100), null);
   assert.equal(data.quotes.length, 6);
   assert.equal(
@@ -82,7 +84,7 @@ test("Conversion preserves fixed-budget calculations and partial provider failur
       snapshot.quotes.find((q) => q.plan === "STANDARD"),
       1.2,
     ).toFixed(2),
-    "-0.47",
+    "0.47",
   );
   assert.ok(snapshot.fetchedAt instanceof Date);
   wiseUnavailable = true;

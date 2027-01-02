@@ -3,19 +3,12 @@ import QuoteNotes from "./quote-notes";
 import MarkupChart from "../charts/markup-chart";
 import QuoteTable from "./quote-table";
 import { SENDER_COUNTRIES } from "../../lib/config/sender-countries";
-import { quoteLabel, markupFor, money } from "../../lib/utils/format";
-import { cardMarkup } from "../../lib/quotes/card-comparison";
+import { money } from "../../lib/utils/format";
 import QuoteLoadingState from "./quote-loading-state";
 import { Card } from "../ui/card";
 import { useBrowserDateFormatter } from "./use-browser-date-formatter";
-import {
-  normalizeSnapshots,
-  sortQuotesForDisplay,
-} from "../../lib/quotes/snapshot";
-import {
-  DEFAULT_SELECTED_PROVIDERS,
-  isQuoteProviderSelected,
-} from "../../lib/quotes/provider-filters";
+import { normalizeSnapshots, preparePair } from "../../lib/quotes/snapshot";
+import { DEFAULT_SELECTED_PROVIDERS } from "../../lib/quotes/provider-filters";
 
 export default function Converter({
   snapshots,
@@ -73,9 +66,11 @@ export default function Converter({
                   and exclude issuer fees and merchant or ATM conversion.
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  Markup is (scheme rate ÷ Wise mid-market rate − 1) × 100.
-                  Positive markup means a higher cardholder cost. Actual charges
-                  depend on the rate applied to the transaction.
+                  Markup compares the billing amount with the mid-market billing
+                  amount: (1 − billing amount ÷ (transaction amount × Wise
+                  mid-market rate)) × 100. Negative markup means a higher
+                  cardholder cost. Actual charges depend on the rate applied to
+                  the transaction.
                 </p>
               </>
             ) : (
@@ -100,11 +95,11 @@ export default function Converter({
                 </p>
                 <p className="text-sm text-muted-foreground">
                   Markup compares the received amount with the saved Wise
-                  mid-market benchmark: (received amount ÷ (source budget ×
-                  mid-market rate) − 1) × 100. Negative values mean more
-                  received than the mid market; Subscription costs, card-issuer
-                  charges and additional intermediary-bank charges are not
-                  included.
+                  mid-market benchmark: (1 − received amount ÷ (source budget ×
+                  mid-market rate)) × 100. Negative values mean more is received
+                  than at mid-market; positive values mean less. Subscription
+                  costs, card-issuer charges and additional intermediary-bank
+                  charges are not included.
                 </p>
               </>
             )}
@@ -126,7 +121,7 @@ function CurrencySection({
   formatDate,
 }) {
   const preparedPairs = pairs.map((pair) =>
-    preparePair(pair, selectedProviders, mode),
+    preparePair(pair, selectedProviders),
   );
   const rows = preparedPairs.flatMap(({ rows: pairRows }) => pairRows);
   const lastFetched = preparedPairs
@@ -195,41 +190,4 @@ function groupSnapshots(snapshots) {
     (groups[snapshot.currency] ??= []).push(snapshot);
     return groups;
   }, {});
-}
-
-function preparePair(pair, selectedProviders, mode) {
-  const normalizedPair = {
-    ...pair,
-    quotes: Array.isArray(pair.quotes) ? pair.quotes : [],
-    errors: Array.isArray(pair.errors) ? pair.errors : [],
-    storage: pair.storage ?? {},
-  };
-  const midMarketRate =
-    mode === "spend"
-      ? normalizedPair.midMarketRate
-      : normalizedPair.quotes.find((quote) => quote.provider === "Wise")?.rate;
-  const rows = sortQuotesForDisplay(normalizedPair.quotes)
-    .filter((quote) => isQuoteProviderSelected(quote, selectedProviders))
-    .map((quote) => {
-      const markup =
-        mode === "spend"
-          ? cardMarkup(quote.rate, midMarketRate)
-          : markupFor(quote, midMarketRate);
-      return {
-        ...quote,
-        amount: normalizedPair.amount,
-        midMarketRate,
-        markup:
-          mode === "spend"
-            ? markup
-            : Number.isFinite(markup)
-              ? Math.abs(markup)
-              : markup,
-        label: quoteLabel(quote),
-        fetchedAt:
-          normalizedPair.providerFetchedAt?.[quote.provider] ??
-          normalizedPair.fetchedAt,
-      };
-    });
-  return { pair: normalizedPair, rows };
 }

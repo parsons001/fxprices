@@ -128,7 +128,9 @@ export default function MarkupChart({
           {hourly
             ? "Hourly points (averaged when multiple quotes fall in the same hour)."
             : "Daily average markup."}{" "}
-          Times use your browser locale and time zone. 0% matches mid-market.
+          Times use your browser locale and time zone. 0% matches mid-market;
+          negative values indicate more than mid-market and positive values
+          less.
         </p>
       </CardHeader>
       <CardContent className="min-w-0 overflow-hidden px-3 pt-6 sm:px-6">
@@ -156,9 +158,7 @@ export default function MarkupChart({
               tickLine={false}
               axisLine={false}
               tickMargin={8}
-              tickFormatter={(value) =>
-                `${value > 0 ? "+" : ""}${Number(value).toFixed(2)}%`
-              }
+              tickFormatter={(value) => formatPct(Number(value), 2)}
               width={68}
             />
             <ChartTooltip

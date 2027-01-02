@@ -35,7 +35,7 @@ User roles (`standard`, `subscribed`, `admin`) are stored in the Better Auth `us
 
 The app reads `fxprices_app.conversion_snapshots`, selecting the newest `fetchedAt` for each provider and currency/amount pair, with document ID as a tie-breaker. The Convert and Send pages read MongoDB afresh. Filters operate locally on those saved results. Saved timestamps, provider errors, empty states and database failures are displayed; there is no live-quote fallback.
 
-Currency sections include provider tables and markup charts. Revolut fees are deducted from the selected GBP budget before conversion. Markup compares received currency against the full GBP budget multiplied by the saved Wise mid-market rate. Percentages display two decimals. Paid-plan estimates exclude subscriptions and retain the existing allowance assumptions.
+Currency sections include provider tables and markup charts. Revolut fees are deducted from the selected GBP budget before conversion. Markup compares received currency against the full GBP budget multiplied by the saved Wise mid-market rate. Negative markup means more is received than at mid-market; positive markup means less. Paid-plan estimates exclude subscriptions and retain the existing allowance assumptions.
 
 ## API and code
 
@@ -106,7 +106,7 @@ Dashboard quote comparisons are cached for 30 minutes. The provider-run data poi
 
 ## International card payments
 
-The card page compares the Visa and Mastercard transaction-to-cardholder-billing currency rates, with no issuer fee, against Wise's mid-market rate. Amounts are transaction amounts. Markup is `(scheme rate / mid-market rate - 1) × 100`; a positive value is a higher cardholder cost. Scheme rates are indicative and actual charges may differ. Same-currency transactions use a rate of one and do not call the schemes.
+The card page compares the Visa and Mastercard transaction-to-cardholder-billing amounts, with no issuer fee, against Wise's mid-market rate. Amounts are transaction amounts. Markup is `(1 - billing amount / (transaction amount × mid-market rate)) × 100`; a negative value is a higher cardholder cost. Scheme rates are indicative and actual charges may differ. Same-currency transactions use a rate of one and do not call the schemes.
 
 The page uses the shared quote filters, chart, date selector and table. Its filter preferences are shared with Convert and Send; provider selections not applicable to the current page are retained. `GET /api/spend` and `GET /api/spend/meta` require a signed-in session and read saved data only.
 

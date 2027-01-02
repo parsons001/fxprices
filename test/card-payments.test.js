@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { spendRate as visaRate } from "../lib/jobs/providers/visa/spend/pricing.js";
 import { spendRate as mastercardRate } from "../lib/jobs/providers/mastercard/spend/pricing.js";
 import { updateSpend } from "../lib/quotes/update-spend.js";
-import { cardMarkup } from "../lib/quotes/card-comparison.js";
 import { resolveQuoteFilters } from "../lib/quotes/quote-filters.js";
 import { createSavedQuotesHandler } from "../lib/api/saved-quotes-handler.js";
 import { snapshotDocument } from "../lib/quotes/quote-schema.js";
@@ -37,11 +36,6 @@ const mastercard = {
     conversionRate: "0.7900760",
   },
 };
-
-test("card comparisons use billing currency and the mid-market rate", () => {
-  assert.ok(Math.abs(cardMarkup(0.79, 0.78) - 1.28205128) < 0.000001);
-  assert.equal(cardMarkup(0.79, null), null);
-});
 
 test("spend filters and saved history use card pairs and selected amount", async () => {
   const settings = cardSettings();
