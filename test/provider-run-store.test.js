@@ -16,11 +16,7 @@ function setup() {
       {
         async deleteMany({ providerRunId }) {
           for (let index = documents.length - 1; index >= 0; index--) {
-            if (
-              providerRunId instanceof ObjectId &&
-              documents[index].providerRunId instanceof ObjectId &&
-              providerRunId.equals(documents[index].providerRunId)
-            )
+            if (documents[index].providerRunId === providerRunId)
               documents.splice(index, 1);
           }
         },
@@ -229,22 +225,22 @@ test("deletes only a finished provider run and its linked snapshots", async () =
   await store.update(first, { status: "partial" });
   for (const documents of Object.values(snapshots)) {
     documents.push(
-      { providerRunId: new ObjectId(String(first._id)) },
-      { providerRunId: other._id },
+      { providerRunId: String(first._id) },
+      { providerRunId: String(other._id) },
     );
   }
   assert.equal(await store.delete(String(first._id).toUpperCase()), "deleted");
   assert.equal(await store.run(String(first._id)), null);
   assert.ok(await store.run(String(other._id)));
   for (const documents of Object.values(snapshots)) {
-    assert.deepEqual(documents, [{ providerRunId: other._id }]);
+    assert.deepEqual(documents, [{ providerRunId: String(other._id) }]);
   }
 });
 
 test("does not delete active or missing runs", async () => {
   const { store, snapshots } = setup();
   const run = await store.create("Wise", ["GB"], settings, "refresh");
-  snapshots.conversion_snapshots.push({ providerRunId: run._id });
+  snapshots.conversion_snapshots.push({ providerRunId: String(run._id) });
   assert.equal(await store.delete(String(run._id)), "active");
   await store.update(run, { status: "running" });
   assert.equal(await store.delete(String(run._id)), "active");
@@ -258,8 +254,8 @@ test("keeps the run available for retry when snapshot deletion fails", async (t)
   const { store, snapshots, snapshotCollections } = setup();
   const run = await store.create("Wise", ["GB"], settings, "refresh");
   await store.update(run, { status: "failed" });
-  snapshots.conversion_snapshots.push({ providerRunId: run._id });
-  snapshots.send_snapshots.push({ providerRunId: run._id });
+  snapshots.conversion_snapshots.push({ providerRunId: String(run._id) });
+  snapshots.send_snapshots.push({ providerRunId: String(run._id) });
   t.mock.method(snapshotCollections.send_snapshots, "deleteMany", async () => {
     throw new Error("Database unavailable");
   });

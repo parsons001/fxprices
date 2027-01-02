@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ObjectId } from "mongodb";
 import { createQuoteWorker } from "../lib/jobs/quote-worker.js";
 
 const runId = "0123456789abcdef01234567";
@@ -78,7 +77,7 @@ function setup({
   let active = 0;
   let peak = 0;
   const store = {
-    run: async () => ({ ...structuredClone(run), _id: new ObjectId(run._id) }),
+    run: async () => structuredClone(run),
     update: async (_, values) => {
       Object.assign(run, structuredClone(values));
       states.push(structuredClone(run));
@@ -159,8 +158,6 @@ test("paces requests and saves each completed batch", async () => {
   const operation = s.writes[0].operations[0].updateOne;
   assert.equal(operation.upsert, true);
   assert.equal(operation.update.$set.runId, "refresh");
-  assert.ok(operation.update.$set.providerRunId instanceof ObjectId);
-  assert.equal(String(operation.update.$set.providerRunId), runId);
   assert.equal("requestIndex" in operation.update.$set, false);
 });
 

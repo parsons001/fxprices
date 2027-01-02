@@ -129,8 +129,7 @@ export default function MarkupChart({
             ? "Hourly points (averaged when multiple quotes fall in the same hour)."
             : "Daily average markup."}{" "}
           Times use your browser locale and time zone. 0% matches mid-market;
-          negative values indicate more than mid-market and positive values
-          less.
+          negative values indicate more than mid-market and positive values less.
         </p>
       </CardHeader>
       <CardContent className="min-w-0 overflow-hidden px-3 pt-6 sm:px-6">

@@ -96,10 +96,11 @@ export default function Converter({
                 <p className="text-sm text-muted-foreground">
                   Markup compares the received amount with the saved Wise
                   mid-market benchmark: (1 − received amount ÷ (source budget ×
-                  mid-market rate)) × 100. Negative values mean more is received
-                  than at mid-market; positive values mean less. Subscription
-                  costs, card-issuer charges and additional intermediary-bank
-                  charges are not included.
+                  mid-market rate)) × 100. Negative values mean more is
+                  received than at mid-market; positive values mean less.
+                  Subscription costs,
+                  card-issuer charges and additional intermediary-bank charges
+                  are not included.
                 </p>
               </>
             )}
