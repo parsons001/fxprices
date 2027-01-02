@@ -148,7 +148,6 @@ test("Western Union selects instant bank transfer to a bank and adjusts for chan
     fetchedAt: new Date(),
   });
   assert.equal(saved.quotes[0].transferFee, 0.99);
-  assert.deepEqual(saved.quoteEstimates, []);
 });
 
 test("Western Union uses a zero-fee DB quote without requesting an adjusted amount", async (t) => {
@@ -487,11 +486,6 @@ test("LemFi uses the regular decoded rate without incorporating fees or promotio
   assert.ok(Math.abs(quote.rate - 117.99) < 1e-10);
   assert.equal(quote.receivedAmount, 11799);
   assert.equal(quote.sourceAmount, 100);
-  assert.deepEqual(
-    snapshotDocument({ quotes: [quote], errors: [], fetchedAt: new Date() })
-      .quoteEstimates,
-    [],
-  );
   assert.equal(quote.feeGbp, undefined);
   for (const amount of [0, NaN]) {
     assert.throws(

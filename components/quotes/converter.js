@@ -226,12 +226,6 @@ function preparePair(pair, selectedProviders, mode) {
               ? Math.abs(markup)
               : markup,
         label: quoteLabel(quote),
-        estimated: normalizedPair.quoteEstimates?.some(
-          (entry) =>
-            entry.provider === quote.provider &&
-            entry.plan === quote.plan &&
-            entry.estimated,
-        ),
         fetchedAt:
           normalizedPair.providerFetchedAt?.[quote.provider] ??
           normalizedPair.fetchedAt,

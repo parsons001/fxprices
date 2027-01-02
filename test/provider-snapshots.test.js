@@ -31,7 +31,6 @@ function snapshot(
             exchangeFee: null,
           },
         ],
-    quoteEstimates: [],
     errors: failed ? [{ provider, message: "HTTP 403" }] : [],
   };
 }
@@ -69,12 +68,9 @@ test("a provider is visible immediately even if Wise has not completed", () => {
   assert.equal(view.midMarketRate, null);
 });
 
-test("read views retain provider estimate metadata", () => {
+test("read views retain provider quotes", () => {
   const revolut = snapshot("revolut", "Revolut", 1);
   revolut.quotes[0].plan = "PLUS";
-  revolut.quoteEstimates = [
-    { provider: "Revolut", plan: "PLUS", estimated: true },
-  ];
   const wise = snapshot("wise", "Wise", 0);
   wise.schemaVersion = 2;
   wise.quotes = [
@@ -90,27 +86,11 @@ test("read views retain provider estimate metadata", () => {
     },
   ];
   const view = providerSnapshotViews([wise, revolut])[0];
-  assert.deepEqual(view.quoteEstimates, [
-    { provider: "Revolut", plan: "PLUS", estimated: true },
-  ]);
   assert.ok(view.quotes.every((quote) => Object.keys(quote).length === 8));
   assert.equal(
     view.quotes.find((quote) => quote.provider === "Revolut").targetAmount,
     119,
   );
-});
-
-test("read views omit legacy LemFi and Western Union estimate labels", () => {
-  const documents = ["LemFi", "Western Union", "Revolut"].map((provider) => {
-    const document = snapshot(provider, provider, 0);
-    document.quoteEstimates = [{ provider, plan: null, estimated: true }];
-    return document;
-  });
-  const [view] = providerSnapshotViews(documents);
-  assert.deepEqual(view.quoteEstimates, [
-    { provider: "Revolut", plan: null, estimated: true },
-  ]);
-  assert.equal(view.quotes.length, 3);
 });
 
 test("migrated provider snapshots sharing a group remain together in history", () => {

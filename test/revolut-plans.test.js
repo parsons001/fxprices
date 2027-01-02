@@ -35,7 +35,6 @@ test("Fees reduce the amount converted while total budget and rate remain fixed"
   assert.equal(plus.sourceAmount, 5000);
   assert.equal(plus.receivedAmount, 5759.4);
   assert.equal(plus.rate, 1.16);
-  assert.equal(plus.estimated, true);
 });
 test("Premium, Metal and Ultra have no additional conversion fees even on weekends above allowance", () => {
   const plans = quote(10000, true, 50000).slice(1);
@@ -73,7 +72,6 @@ test("Live fees are deducted from the sending budget before conversion", () => {
   assert.equal(result.receivedAmount, 114.84);
   assert.equal(result.sourceAmount, 100);
   assert.equal(result.feeGbp, 1);
-  assert.equal(result.estimated, false);
   assert.throws(
     () =>
       liveRevolutQuote(
@@ -117,9 +115,7 @@ test("EUR paid-plan estimates apply the €3,000 allowance and weekend fee", () 
   const plans = estimate(5000, true);
   assert.equal(plans[0].feeGbp, 35);
   assert.equal(plans[0].receivedAmount, 4220.25);
-  assert.ok(
-    plans.every((plan) => plan.sourceCurrency === "EUR" && plan.estimated),
-  );
+  assert.ok(plans.every((plan) => plan.sourceCurrency === "EUR"));
   assert.ok(plans.slice(1).every((plan) => plan.feeGbp === 0));
 });
 

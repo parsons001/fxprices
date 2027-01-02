@@ -89,7 +89,6 @@ test("latest snapshot lookup batches recent provider results without per-market 
         exchangeFee: null,
       },
     ],
-    quoteEstimates: [],
     errors: [],
   }));
   const store = createQuoteStore("indexed_recent_test");
@@ -122,7 +121,6 @@ test("latest snapshot lookup keeps recent quotes and older missing providers", a
     provider,
     fetchedAt: new Date(fetchedAt),
     quotes: [{ provider, plan: null, rate: 1.2 }],
-    quoteEstimates: [],
     errors: [],
   });
   recentSnapshots = [

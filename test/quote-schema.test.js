@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { serializeProviderQuotes } from "../lib/quotes/quote-schema.js";
 import { snapshotDocument } from "../lib/quotes/quote-schema.js";
 
-test("Stored quotes contain only the requested fields and preserve estimate status", () => {
+test("Stored quotes contain only the requested fields", () => {
   const result = {
     sourceCurrency: "GBP",
     currency: "EUR",
@@ -14,7 +13,6 @@ test("Stored quotes contain only the requested fields and preserve estimate stat
         provider: "Revolut",
         planId: "PLUS",
         option: "Plus",
-        estimated: true,
         rate: 1.2,
         feeGbp: 1,
         sourceAmount: 100,
@@ -39,21 +37,18 @@ test("Stored quotes contain only the requested fields and preserve estimate stat
       exchangeFee: 0.6,
     },
   ]);
-  assert.deepEqual(document.quoteEstimates, [
-    { provider: "Revolut", plan: "PLUS", estimated: true },
-  ]);
-  assert.deepEqual(serializeProviderQuotes(result.quotes), {
-    quotes: document.quotes,
-    quoteEstimates: document.quoteEstimates,
-  });
+  assert.equal("quoteEstimates" in document, false);
 });
 
 test("Provider serialization preserves zero and missing fees", () => {
-  const { quotes } = serializeProviderQuotes([
-    { provider: "Revolut", feeGbp: 0, transferFeeGbp: 0, variableFeeGbp: 0 },
-    { provider: "Revolut", feeGbp: 1 },
-    { provider: "Remitly", feeGbp: 2 },
-  ]);
+  const { quotes } = snapshotDocument({
+    fetchedAt: new Date(),
+    quotes: [
+      { provider: "Revolut", feeGbp: 0, transferFeeGbp: 0, variableFeeGbp: 0 },
+      { provider: "Revolut", feeGbp: 1 },
+      { provider: "Remitly", feeGbp: 2 },
+    ],
+  });
   assert.equal(quotes[0].transferFee, 0);
   assert.equal(quotes[0].exchangeFee, 0);
   assert.equal(quotes[1].transferFee, null);

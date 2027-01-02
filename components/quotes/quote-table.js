@@ -154,10 +154,7 @@ function PairRows({ rows, currency, isSend, sourceCurrency }) {
         return (
           <tr key={index}>
             <td>{money(row.sourceAmount, sourceCurrency)}</td>
-            <td>
-              {row.label}
-              {row.estimated && " (estimated)"}
-            </td>
+            <td>{row.label}</td>
             <td>{money(row.targetAmount, currency)}</td>
             <td>{formatRate(row.rate)}</td>
             <td>{formatRate(row.midMarketRate)}</td>
