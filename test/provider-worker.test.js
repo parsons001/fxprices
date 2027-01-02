@@ -158,7 +158,7 @@ test("paces requests and saves each completed batch", async () => {
   const operation = s.writes[0].operations[0].updateOne;
   assert.equal(operation.upsert, true);
   assert.equal(operation.update.$set.runId, "refresh");
-  assert.equal(operation.update.$set.requestIndex, 0);
+  assert.equal("requestIndex" in operation.update.$set, false);
 });
 
 test("waits for the batch to finish before starting the next one", async () => {

@@ -93,21 +93,20 @@ test("read views retain provider quotes", () => {
   );
 });
 
-test("migrated provider snapshots sharing a group remain together in history", () => {
+test("provider snapshots sharing a run remain together in history", () => {
   const grouped = snapshot("grouped", "Wise", 0);
-  delete grouped.runId;
   const view = providerSnapshotViews(
     [
       {
         ...grouped,
         _id: "grouped-wise",
-        snapshotGroupId: "grouped",
+        runId: "grouped",
         provider: "Wise",
       },
       {
         ...grouped,
         _id: "grouped-revolut",
-        snapshotGroupId: "grouped",
+        runId: "grouped",
         provider: "Revolut",
         quotes: [
           {
@@ -130,7 +129,7 @@ test("migrated provider snapshots sharing a group remain together in history", (
     view[0].quotes.map((quote) => quote.provider),
     ["Wise", "Revolut"],
   );
-  assert.equal("snapshotGroupId" in view[0], false);
+  assert.equal(view[0].runId, "grouped");
 });
 
 test("history keeps separate runs and nearest views respect distance before recency", () => {
