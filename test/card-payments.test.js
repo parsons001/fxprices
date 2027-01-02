@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { ObjectId } from "mongodb";
 import { spendRate as visaRate } from "../lib/jobs/providers/visa/spend/pricing.js";
 import { spendRate as mastercardRate } from "../lib/jobs/providers/mastercard/spend/pricing.js";
 import { updateSpend } from "../lib/quotes/update-spend.js";
@@ -286,7 +287,7 @@ test("a Visa provider run persists spend quotes for the amount ladder", async (t
     return Response.json(visa);
   });
   const run = {
-    _id: "0123456789abcdef01234567",
+    _id: new ObjectId("0123456789abcdef01234567"),
     refreshId: "refresh",
     provider: "Visa",
     countries: ["GB"],
@@ -311,7 +312,7 @@ test("a Visa provider run persists spend quotes for the amount ladder", async (t
     now: () => 0,
     sleep: async () => {},
   });
-  await worker({ runId: run._id, provider: "Visa" });
+  await worker({ runId: String(run._id), provider: "Visa" });
   assert.equal(requests, 1);
   assert.equal(run.status, "success");
   assert.equal(run.quotesRetrieved, 2);
